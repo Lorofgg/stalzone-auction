@@ -32,9 +32,8 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# ---------- Frontend ----------
-FRONTEND_DIR = os.path.join(os.path.dirname(__file__), "..", "frontend")
-app.mount("/static", StaticFiles(directory=FRONTEND_DIR), name="static")
+# ---------- Frontend ----------#
+FRONTEND_DIR = os.path.dirname(__file__)
 
 
 @app.get("/")
