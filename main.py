@@ -46,6 +46,9 @@ async def root():
 async def api_get(path: str, params: dict = None) -> Any:
     url = f"{BASE_URL.rstrip('/')}/{path.lstrip('/')}"
     headers = {}
+    token = os.getenv("DEMO_TOKEN") or os.getenv("APP_TOKEN")
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
     async with httpx.AsyncClient(timeout=20.0) as client:
         r = await client.get(url, params=params or {}, headers=headers)
         if r.status_code != 200:
