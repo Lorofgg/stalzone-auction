@@ -6,9 +6,7 @@ from fastapi.responses import FileResponse
 from fastapi.middleware.cors import CORSMiddleware
 import httpx
 from dotenv import load_dotenv
-from pydantic import BaseModel
 
-# aiogram
 from aiogram import Bot, Dispatcher, types
 from aiogram.filters import CommandStart
 from aiogram.types import MenuButtonWebApp, WebAppInfo, InlineKeyboardMarkup, InlineKeyboardButton, Update
@@ -32,7 +30,6 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# ---------- Frontend ----------
 FRONTEND_DIR = os.path.dirname(__file__)
 app.mount("/static", StaticFiles(directory=FRONTEND_DIR), name="static")
 
@@ -42,7 +39,6 @@ async def root():
     return FileResponse(os.path.join(FRONTEND_DIR, "index.html"))
 
 
-# ---------- STALZONE API proxy ----------
 async def api_get(path: str, params: dict = None) -> Any:
     url = f"{BASE_URL.rstrip('/')}/{path.lstrip('/')}"
     headers = {}
@@ -62,6 +58,7 @@ async def status():
         "mode": "production" if USE_PRODUCTION else "demo",
         "base_url": BASE_URL,
         "webapp_url": WEBAPP_URL or None,
+        "has_token": bool(os.getenv("DEMO_TOKEN") or os.getenv("APP_TOKEN")),
     }
 
 
@@ -95,28 +92,21 @@ async def get_history(
 
 @app.get("/api/search")
 async def search_items(q: str = Query(..., min_length=1)):
-    """Простой поиск. В прототипе — хардкод + fallback."""
     KNOWN = {
-        "жильник": "zhilnik",
-        "эльбрус": "elbrus",
-        "артефакт": "artifact",
-        "контейнер": "container",
-        "аптечка": "medkit",
-        "броня": "armor",
-        "ствол": "barrel",
-        "патроны": "ammo",
+        "zyv9": "zyv9",
+        "тест": "zyv9",
+        "test": "zyv9",
     }
     q_lower = q.lower().strip()
     results = []
     for name, item_id in KNOWN.items():
         if q_lower in name or name in q_lower:
-            results.append({"id": item_id, "name": name.title()})
+            results.append({"id": item_id, "name": name})
     if not results:
         results.append({"id": q_lower.replace(" ", "_"), "name": q})
     return {"query": q, "results": results}
 
 
-# ---------- Telegram Bot (webhook) ----------
 bot = None
 dp = None
 
@@ -127,23 +117,12 @@ if BOT_TOKEN:
     @dp.message(CommandStart())
     async def cmd_start(message: types.Message):
         if not WEBAPP_URL:
-            await message.answer(
-                "Привет! Пока WebApp URL не настроен.\n"
-                "Когда задеплоишь — сюда придёт кнопка открытия приложения."
-            )
+            await message.answer("WEBAPP_URL ещё не задан в Render.")
             return
-
-        kb = InlineKeyboardMarkup(inline_keyboard=[
-            [InlineKeyboardButton(
-                text="Открыть аукцион",
-                web_app=WebAppInfo(url=WEBAPP_URL)
-            )]
-        ])
-        await message.answer(
-            "Привет! Это прототип аукциона <b>STALZONE</b>.\n\n"
-            "Нажми кнопку, чтобы открыть приложение:",
-            reply_markup=kb
-        )
+        kb = InlineKeyboardMarkup(inline_keyboard=[[
+            InlineKeyboardButton(text="Открыть аукцион", web_app=WebAppInfo(url=WEBAPP_URL))
+        ]])
+        await message.answer("Прототип аукциона <b>STALZONE</b>", reply_markup=kb)
 
 
 @app.post("/webhook")
@@ -159,22 +138,14 @@ async def telegram_webhook(request: Request):
 @app.on_event("startup")
 async def on_startup():
     if bot and WEBAPP_URL and "example.com" not in WEBAPP_URL:
-        # Ставим webhook и menu button
-        webhook_url = WEBAPP_URL.rstrip("/") + "/webhook"
         try:
-            await bot.set_webhook(webhook_url)
-            print(f"Webhook set: {webhook_url}")
+            await bot.set_webhook(WEBAPP_URL.rstrip("/") + "/webhook")
         except Exception as e:
             print("Webhook error:", e)
-
         try:
             await bot.set_chat_menu_button(
-                menu_button=MenuButtonWebApp(
-                    text="Аукцион",
-                    web_app=WebAppInfo(url=WEBAPP_URL)
-                )
+                menu_button=MenuButtonWebApp(text="Аукцион", web_app=WebAppInfo(url=WEBAPP_URL))
             )
-            print("Menu button set")
         except Exception as e:
             print("Menu button error:", e)
 
