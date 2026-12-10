@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>STALZONE Аукцион</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <link rel="stylesheet" href="/static/style.css" />
+</head>
+<body>
+  <div class="app">
+    <header>
+      <h1>STALZONE <span>Аукцион</span></h1>
+      <div class="mode-badge" id="modeBadge">DEMO</div>
+    </header>
+
+    <div class="search-box">
+      <input type="text" id="searchInput" placeholder="Название предмета (например: жильник)" autocomplete="off" />
+      <button id="searchBtn">Найти</button>
+    </div>
+
+    <div class="region-select">
+      <label>Регион:</label>
+      <select id="regionSelect">
+        <option value="ru">RU</option>
+        <option value="eu">EU</option>
+      </select>
+    </div>
+
+    <div id="results" class="results hidden">
+      <div class="tabs">
+        <button class="tab active" data-tab="lots">Активные лоты</button>
+        <button class="tab" data-tab="history">История</button>
+      </div>
+
+      <div id="lotsPanel" class="panel">
+        <div class="stats" id="lotsStats"></div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Кол-во</th>
+                <th>Цена выкупа</th>
+                <th>За шт.</th>
+                <th>Конец</th>
+              </tr>
+            </thead>
+            <tbody id="lotsBody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div id="historyPanel" class="panel hidden">
+        <div class="stats" id="historyStats"></div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Кол-во</th>
+                <th>Цена</th>
+                <th>За шт.</th>
+                <th>Время</th>
+              </tr>
+            </thead>
+            <tbody id="historyBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <div id="loading" class="loading hidden">Загрузка...</div>
+    <div id="error" class="error hidden"></div>
+
+    <footer>
+      <small>Прототип • Данные из официального API STALZONE</small>
+    </footer>
+  </div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
