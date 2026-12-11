@@ -11,21 +11,49 @@
   <div class="app">
     <header>
       <h1>STALZONE <span>Аукцион</span></h1>
-      <div class="mode-badge" id="modeBadge">DEMO</div>
+      <div class="mode-badge" id="modeBadge">...</div>
     </header>
 
     <div class="search-box">
-      <input type="text" id="searchInput" placeholder="Название предмета (например: жильник)" autocomplete="off" />
+      <input type="text" id="searchInput" placeholder="Название или id (кисель, аптечка...)" autocomplete="off" />
       <button id="searchBtn">Найти</button>
     </div>
 
     <div class="region-select">
       <label>Регион:</label>
       <select id="regionSelect">
-        <option value="ru">RU</option>
-        <option value="eu">EU</option>
+        <option value="RU">RU</option>
+        <option value="EU">EU</option>
+        <option value="NA">NA</option>
+        <option value="SEA">SEA</option>
       </select>
     </div>
+
+    <div id="suggest" class="suggest hidden"></div>
+
+    <div id="filters" class="filters hidden">
+      <div class="filter-row">
+        <label>Качество (qlt)</label>
+        <select id="filterQlt">
+          <option value="">Все</option>
+        </select>
+      </div>
+      <div class="filter-row">
+        <label>Паттерн (ptn)</label>
+        <select id="filterPtn">
+          <option value="">Все</option>
+        </select>
+      </div>
+      <div class="filter-row">
+        <label>Заточка / upgrade</label>
+        <select id="filterUpg">
+          <option value="">Все</option>
+        </select>
+      </div>
+      <p class="filter-hint" id="filterHint"></p>
+    </div>
+
+    <div id="currentItem" class="current-item hidden"></div>
 
     <div id="results" class="results hidden">
       <div class="tabs">
@@ -40,8 +68,9 @@
             <thead>
               <tr>
                 <th>Кол-во</th>
-                <th>Цена выкупа</th>
+                <th>Цена</th>
                 <th>За шт.</th>
+                <th>Q/P/+</th>
                 <th>Конец</th>
               </tr>
             </thead>
@@ -59,6 +88,7 @@
                 <th>Кол-во</th>
                 <th>Цена</th>
                 <th>За шт.</th>
+                <th>Q/P/+</th>
                 <th>Время</th>
               </tr>
             </thead>
@@ -72,7 +102,7 @@
     <div id="error" class="error hidden"></div>
 
     <footer>
-      <small>Прототип • Данные из официального API STALZONE</small>
+      <small>Прототип • Официальный API STALZONE</small>
     </footer>
   </div>
 
