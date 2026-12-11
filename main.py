@@ -23,15 +23,19 @@ from aiogram.enums import ParseMode
 load_dotenv()
 
 USE_PRODUCTION = os.getenv("USE_PRODUCTION", "false").lower() == "true"
-BASE_URL = (
-    os.getenv("PROD_BASE", "https://eapi.stalzone.com")
-    if USE_PRODUCTION
-    else os.getenv("DEMO_BASE", "https://dapi.stalzone.com")
-)
+CLIENT_ID = os.getenv("CLIENT_ID", "").strip()
+CLIENT_SECRET = os.getenv("CLIENT_SECRET", "").strip()
 BOT_TOKEN = os.getenv("BOT_TOKEN")
 WEBAPP_URL = os.getenv("WEBAPP_URL", "")
 
-# Публичный demo App Access Token (официальная дока STALZONE)
+# Если есть client credentials — всегда ходим в production API
+if CLIENT_ID and CLIENT_SECRET:
+    BASE_URL = os.getenv("PROD_BASE", "https://eapi.stalzone.com")
+    MODE = "production"
+else:
+    BASE_URL = os.getenv("DEMO_BASE", "https://dapi.stalzone.com")
+    MODE = "demo"
+
 DEMO_JWT = (
     "eyJ0eXAiOiJKV1QiLCJhbGciOiJSUzI1NiJ9."
     "eyJhdWQiOiIxIiwibmJmIjoxNjczNzk3ODM4LCJleHAiOjQ4MjczOTc4MzgsImlhdCI6MTY3Mzc5NzgzOCwianRpIjoi"
@@ -70,31 +74,26 @@ async def api_get(path: str, params: dict = None) -> Any:
     url = f"{BASE_URL.rstrip('/')}/{path.lstrip('/')}"
     headers = {}
 
-    client_id = os.getenv("CLIENT_ID")
-    client_secret = os.getenv("CLIENT_SECRET")
-
-    if client_id and client_secret:
-        headers["Client-Id"] = client_id
-        headers["Client-Secret"] = client_secret
+    if CLIENT_ID and CLIENT_SECRET:
+        headers["Client-Id"] = CLIENT_ID
+        headers["Client-Secret"] = CLIENT_SECRET
     else:
-        token = os.getenv("DEMO_TOKEN") or os.getenv("APP_TOKEN") or DEMO_JWT
-        headers["Authorization"] = f"Bearer {token}"
+        headers["Authorization"] = f"Bearer {DEMO_JWT}"
 
-    async with httpx.AsyncClient(timeout=20.0) as client:
+    async with httpx.AsyncClient(timeout=25.0) as client:
         r = await client.get(url, params=params or {}, headers=headers)
         if r.status_code != 200:
-            raise HTTPException(status_code=r.status_code, detail=r.text[:300])
+            raise HTTPException(status_code=r.status_code, detail=r.text[:400])
         return r.json()
 
 
 @app.get("/api/status")
 async def status():
     return {
-        "mode": "production" if USE_PRODUCTION else "demo",
+        "mode": MODE,
         "base_url": BASE_URL,
         "webapp_url": WEBAPP_URL or None,
-        "has_client": bool(os.getenv("CLIENT_ID") and os.getenv("CLIENT_SECRET")),
-        "has_token": True,
+        "has_client": bool(CLIENT_ID and CLIENT_SECRET),
     }
 
 
@@ -128,6 +127,7 @@ async def get_history(
 
 @app.get("/api/search")
 async def search_items(q: str = Query(..., min_length=1)):
+    # Пока простой fallback: любой ввод = item_id (для теста zyv9)
     KNOWN = {
         "zyv9": "zyv9",
         "тест": "zyv9",
@@ -139,7 +139,7 @@ async def search_items(q: str = Query(..., min_length=1)):
         if q_lower in name or name in q_lower:
             results.append({"id": item_id, "name": name})
     if not results:
-        results.append({"id": q_lower.replace(" ", "_"), "name": q})
+        results.append({"id": q.strip(), "name": q.strip()})
     return {"query": q, "results": results}
 
 
@@ -165,10 +165,7 @@ if BOT_TOKEN:
                 ]
             ]
         )
-        await message.answer(
-            "Прототип аукциона <b>STALZONE</b>",
-            reply_markup=kb,
-        )
+        await message.answer("Аукцион <b>STALZONE</b>", reply_markup=kb)
 
 
 @app.post("/webhook")
