@@ -22,18 +22,17 @@ from aiogram.enums import ParseMode
 
 load_dotenv()
 
-USE_PRODUCTION = os.getenv("USE_PRODUCTION", "false").lower() == "true"
 CLIENT_ID = os.getenv("CLIENT_ID", "").strip()
 CLIENT_SECRET = os.getenv("CLIENT_SECRET", "").strip()
 BOT_TOKEN = os.getenv("BOT_TOKEN")
 WEBAPP_URL = os.getenv("WEBAPP_URL", "")
 
-# Если есть client credentials — всегда ходим в production API
+# .net — актуальный хост (на .com Cloudflare часто кэширует без query)
 if CLIENT_ID and CLIENT_SECRET:
-    BASE_URL = os.getenv("PROD_BASE", "https://eapi.stalzone.com")
+    BASE_URL = os.getenv("PROD_BASE", "https://eapi.stalzone.net")
     MODE = "production"
 else:
-    BASE_URL = os.getenv("DEMO_BASE", "https://dapi.stalzone.com")
+    BASE_URL = os.getenv("DEMO_BASE", "https://dapi.stalzone.net")
     MODE = "demo"
 
 DEMO_JWT = (
@@ -50,6 +49,14 @@ DEMO_JWT = (
     "6tUbVuAiPwpy6rP9tYO2taT1vj5TGn_vxwDu9zoLWe796tFMPS-kmbCglxB5C9L4EbpfWNbWxYjUkTvjT2Ml9On"
     "rB0UbYo1jI"
 )
+
+LISTING_URL = os.getenv(
+    "LISTING_URL",
+    "https://raw.githubusercontent.com/EXBO-Studio/stalzone-database/main/ru/listing.json",
+)
+
+# name_lower -> list of {id, name, category, color}
+ITEM_INDEX: list[dict] = []
 
 app = FastAPI(title="STALZONE Auction Mini App")
 
@@ -70,10 +77,44 @@ async def root():
     return FileResponse(os.path.join(FRONTEND_DIR, "index.html"))
 
 
+async def load_item_index() -> None:
+    global ITEM_INDEX
+    try:
+        async with httpx.AsyncClient(timeout=60.0) as client:
+            r = await client.get(LISTING_URL)
+            r.raise_for_status()
+            data = r.json()
+        items = []
+        for it in data:
+            path = it.get("data") or ""
+            item_id = path.split("/")[-1].replace(".json", "")
+            if not item_id:
+                continue
+            lines = ((it.get("name") or {}).get("lines") or {})
+            name_ru = lines.get("ru") or lines.get("en") or item_id
+            # category from path: /items/artefact/biochemical/zyv9.json
+            parts = [p for p in path.strip("/").split("/") if p]
+            category = "/".join(parts[1:-1]) if len(parts) > 2 else ""
+            items.append(
+                {
+                    "id": item_id,
+                    "name": name_ru,
+                    "name_l": name_ru.lower(),
+                    "category": category,
+                    "color": it.get("color") or "",
+                    "icon": it.get("icon") or "",
+                }
+            )
+        ITEM_INDEX = items
+        print(f"Item index loaded: {len(ITEM_INDEX)}")
+    except Exception as e:
+        print("Failed to load item index:", e)
+        ITEM_INDEX = []
+
+
 async def api_get(path: str, params: dict = None) -> Any:
     url = f"{BASE_URL.rstrip('/')}/{path.lstrip('/')}"
     headers = {}
-
     if CLIENT_ID and CLIENT_SECRET:
         headers["Client-Id"] = CLIENT_ID
         headers["Client-Secret"] = CLIENT_SECRET
@@ -94,6 +135,7 @@ async def status():
         "base_url": BASE_URL,
         "webapp_url": WEBAPP_URL or None,
         "has_client": bool(CLIENT_ID and CLIENT_SECRET),
+        "items_loaded": len(ITEM_INDEX),
     }
 
 
@@ -101,7 +143,7 @@ async def status():
 async def get_lots(
     region: str,
     item_id: str,
-    limit: int = Query(20, ge=1, le=100),
+    limit: int = Query(50, ge=1, le=200),
     offset: int = Query(0, ge=0),
     sort: str = Query("buyout_price"),
     order: str = Query("asc"),
@@ -126,21 +168,45 @@ async def get_history(
 
 
 @app.get("/api/search")
-async def search_items(q: str = Query(..., min_length=1)):
-    # Пока простой fallback: любой ввод = item_id (для теста zyv9)
-    KNOWN = {
-        "zyv9": "zyv9",
-        "тест": "zyv9",
-        "test": "zyv9",
-    }
-    q_lower = q.lower().strip()
+async def search_items(q: str = Query(..., min_length=1), limit: int = Query(25, ge=1, le=50)):
+    q_raw = q.strip()
+    q_lower = q_raw.lower()
     results = []
-    for name, item_id in KNOWN.items():
-        if q_lower in name or name in q_lower:
-            results.append({"id": item_id, "name": name})
+
+    # точное совпадение id
+    for it in ITEM_INDEX:
+        if it["id"].lower() == q_lower:
+            results.append(
+                {
+                    "id": it["id"],
+                    "name": it["name"],
+                    "category": it["category"],
+                    "color": it["color"],
+                }
+            )
+            break
+
+    # поиск по названию
+    for it in ITEM_INDEX:
+        if q_lower in it["name_l"]:
+            if any(r["id"] == it["id"] for r in results):
+                continue
+            results.append(
+                {
+                    "id": it["id"],
+                    "name": it["name"],
+                    "category": it["category"],
+                    "color": it["color"],
+                }
+            )
+            if len(results) >= limit:
+                break
+
+    # fallback: сам запрос как id
     if not results:
-        results.append({"id": q.strip(), "name": q.strip()})
-    return {"query": q, "results": results}
+        results.append({"id": q_raw, "name": q_raw, "category": "", "color": ""})
+
+    return {"query": q, "count": len(results), "results": results}
 
 
 bot = None
@@ -180,6 +246,7 @@ async def telegram_webhook(request: Request):
 
 @app.on_event("startup")
 async def on_startup():
+    await load_item_index()
     if bot and WEBAPP_URL and "example.com" not in WEBAPP_URL:
         try:
             await bot.set_webhook(WEBAPP_URL.rstrip("/") + "/webhook")
