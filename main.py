@@ -42,7 +42,7 @@ async def root():
 async def api_get(path: str, params: dict = None) -> Any:
     url = f"{BASE_URL.rstrip('/')}/{path.lstrip('/')}"
     headers = {}
-        token = (
+    token = (
         "eyJ0eXAiOiJKV1QiLCJhbGciOiJSUzI1NiJ9."
         "eyJhdWQiOiIxIiwibmJmIjoxNjczNzk3ODM4LCJleHAiOjQ4MjczOTc4MzgsImlhdCI6MTY3Mzc5NzgzOCwianRpIjoi"
         "YXhwbzAzenJwZWxkMHY5dDgzdzc1N2x6ajl1MmdyeHVodXVlb2xsZ3M2dml1YjVva3NwZTJ3eGFrdjJ1eWZxaDU5"
