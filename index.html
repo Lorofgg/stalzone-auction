@@ -31,24 +31,8 @@
 
     <div id="suggest" class="suggest hidden"></div>
 
-    <div id="itemCard" class="item-card hidden">
-      <div class="item-icon-wrap">
-        <img id="itemIcon" class="item-icon" alt="" />
-        <div id="itemIconFallback" class="item-icon-fallback">?</div>
-      </div>
-      <div class="item-meta">
-        <div class="item-name" id="itemName"></div>
-        <div class="item-sub">
-          <span class="item-id" id="itemId"></span>
-          <span class="dot">·</span>
-          <span class="item-cat" id="itemCat"></span>
-        </div>
-        <div class="item-rank" id="itemRank"></div>
-      </div>
-    </div>
-
     <div id="toolbar" class="toolbar hidden">
-      <label class="sort-label">Сортировка</label>
+      <div class="toolbar-title" id="listTitle"></div>
       <select id="sortSelect">
         <option value="price_asc">Цена ↑</option>
         <option value="price_desc">Цена ↓</option>
@@ -63,20 +47,20 @@
 
     <div id="results" class="results hidden">
       <div class="tabs">
-        <button class="tab active" data-tab="lots">Активные лоты</button>
+        <button class="tab active" data-tab="lots">Лоты</button>
         <button class="tab" data-tab="history">История</button>
       </div>
 
       <div id="lotsPanel" class="panel">
         <div class="stats" id="lotsStats"></div>
         <div class="table-wrap">
-          <table>
+          <table class="lots-table">
             <thead>
               <tr>
-                <th>Кол-во</th>
-                <th>Цена</th>
-                <th>За шт.</th>
-                <th>Конец</th>
+                <th class="col-icon"></th>
+                <th class="col-price">Цена</th>
+                <th class="col-unit" id="lotsUnitHead">За шт.</th>
+                <th class="col-end">Конец</th>
               </tr>
             </thead>
             <tbody id="lotsBody"></tbody>
@@ -87,13 +71,13 @@
       <div id="historyPanel" class="panel hidden">
         <div class="stats" id="historyStats"></div>
         <div class="table-wrap">
-          <table>
+          <table class="lots-table">
             <thead>
               <tr>
-                <th>Кол-во</th>
-                <th>Цена</th>
-                <th>За шт.</th>
-                <th>Время</th>
+                <th class="col-icon"></th>
+                <th class="col-price">Цена</th>
+                <th class="col-unit" id="histUnitHead">За шт.</th>
+                <th class="col-end">Время</th>
               </tr>
             </thead>
             <tbody id="historyBody"></tbody>

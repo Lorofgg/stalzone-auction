@@ -13,16 +13,6 @@ const $$ = (s) => document.querySelectorAll(s);
 
 const ICON_BASE = 'https://raw.githubusercontent.com/EXBO-Studio/stalzone-database/main/ru';
 
-const RANK_LABELS = {
-  DEFAULT: 'Обычный',
-  RANK_NEWBIE: 'Новичок',
-  RANK_STALKER: 'Сталкер',
-  RANK_VETERAN: 'Ветеран',
-  RANK_MASTER: 'Мастер',
-  RANK_LEGEND: 'Легенда',
-  RANK_SEASON: 'Сезон',
-};
-
 const searchInput = $('#searchInput');
 const searchBtn = $('#searchBtn');
 const regionSelect = $('#regionSelect');
@@ -35,9 +25,9 @@ const lotsStats = $('#lotsStats');
 const historyStats = $('#historyStats');
 const modeBadge = $('#modeBadge');
 const suggest = $('#suggest');
-const itemCard = $('#itemCard');
 const toolbar = $('#toolbar');
 const sortSelect = $('#sortSelect');
+const listTitle = $('#listTitle');
 
 let currentItem = null;
 let rawLots = [];
@@ -108,6 +98,24 @@ function histUnit(p) {
   return p.price != null ? p.price / a : null;
 }
 
+function iconCell(amount) {
+  const a = amount || 1;
+  const src = currentItem?.icon ? ICON_BASE + currentItem.icon : '';
+  const letter = escapeHtml((currentItem?.name || currentItem?.id || '?').slice(0, 1).toUpperCase());
+  const badge = a > 1 ? `<span class="qty-badge">${a}</span>` : '';
+  if (src) {
+    return `<div class="icon-cell">
+      <img class="row-icon" src="${escapeHtml(src)}" alt="" onerror="this.style.display='none';this.nextElementSibling.classList.remove('hidden');" />
+      <span class="row-icon-fb hidden">${letter}</span>
+      ${badge}
+    </div>`;
+  }
+  return `<div class="icon-cell">
+    <span class="row-icon-fb">${letter}</span>
+    ${badge}
+  </div>`;
+}
+
 function sortLots(list) {
   const mode = sortSelect.value;
   const arr = [...list];
@@ -164,13 +172,21 @@ function sortHistory(list) {
   return arr;
 }
 
+function anyStack(rows, amountKey = true) {
+  return rows.some((r) => (r.amount || 1) > 1);
+}
+
 function renderLots() {
   const lots = sortLots(rawLots);
+  const showUnit = anyStack(lots);
+  $('#lotsUnitHead').classList.toggle('hidden', !showUnit);
   lotsBody.innerHTML = '';
+
   if (!lots.length) {
     lotsStats.textContent = 'Активных лотов нет';
     return;
   }
+
   const units = lots.map(lotUnit).filter((x) => x != null);
   const minU = units.length ? Math.min(...units) : null;
   lotsStats.textContent =
@@ -182,12 +198,17 @@ function renderLots() {
     const price = lotPrice(lot);
     const unit = lotUnit(lot);
     const tr = document.createElement('tr');
-    if (unit != null && minU != null && unit === minU) tr.classList.add('best');
+    if (unit != null && minU != null && Math.round(unit) === Math.round(minU)) {
+      tr.classList.add('best');
+    }
+    const unitTd = showUnit
+      ? `<td class="col-unit">${amount > 1 ? formatPrice(unit != null ? Math.round(unit) : null) : ''}</td>`
+      : '';
     tr.innerHTML = `
-      <td>${amount}</td>
-      <td class="price">${formatPrice(price)}</td>
-      <td>${formatPrice(unit != null ? Math.round(unit) : null)}</td>
-      <td>${formatDate(lot.endTime)}</td>
+      <td class="col-icon">${iconCell(amount)}</td>
+      <td class="col-price price">${formatPrice(price)}</td>
+      ${unitTd}
+      <td class="col-end">${formatDate(lot.endTime)}</td>
     `;
     lotsBody.appendChild(tr);
   });
@@ -195,11 +216,15 @@ function renderLots() {
 
 function renderHistory() {
   const prices = sortHistory(rawHistory);
+  const showUnit = anyStack(prices);
+  $('#histUnitHead').classList.toggle('hidden', !showUnit);
   historyBody.innerHTML = '';
+
   if (!prices.length) {
     historyStats.textContent = 'История пуста';
     return;
   }
+
   let sum = 0,
     n = 0;
   prices.forEach((p) => {
@@ -217,11 +242,14 @@ function renderHistory() {
     const amount = p.amount || 1;
     const unit = histUnit(p);
     const tr = document.createElement('tr');
+    const unitTd = showUnit
+      ? `<td class="col-unit">${amount > 1 ? formatPrice(unit != null ? Math.round(unit) : null) : ''}</td>`
+      : '';
     tr.innerHTML = `
-      <td>${amount}</td>
-      <td class="price">${formatPrice(p.price)}</td>
-      <td>${formatPrice(unit != null ? Math.round(unit) : null)}</td>
-      <td>${formatDate(p.time)}</td>
+      <td class="col-icon">${iconCell(amount)}</td>
+      <td class="col-price price">${formatPrice(p.price)}</td>
+      ${unitTd}
+      <td class="col-end">${formatDate(p.time)}</td>
     `;
     historyBody.appendChild(tr);
   });
@@ -247,39 +275,10 @@ function categoryLabel(cat) {
     container: 'Контейнер',
     other: 'Прочее',
   };
-  const parts = cat.split('/');
-  return parts
+  return cat
+    .split('/')
     .map((p) => map[p] || p.replace(/_/g, ' '))
     .join(' / ');
-}
-
-function showItemCard(item) {
-  currentItem = item;
-  $('#itemName').textContent = item.name || item.id;
-  $('#itemId').textContent = item.id;
-  $('#itemCat').textContent = categoryLabel(item.category || '');
-  const rank = RANK_LABELS[item.color] || item.color || '';
-  const rankEl = $('#itemRank');
-  rankEl.textContent = rank;
-  rankEl.className = 'item-rank ' + (item.color || '').toLowerCase();
-
-  const img = $('#itemIcon');
-  const fb = $('#itemIconFallback');
-  if (item.icon) {
-    img.src = ICON_BASE + item.icon;
-    img.classList.remove('hidden');
-    fb.classList.add('hidden');
-    img.onerror = () => {
-      img.classList.add('hidden');
-      fb.classList.remove('hidden');
-      fb.textContent = (item.name || '?').slice(0, 1).toUpperCase();
-    };
-  } else {
-    img.classList.add('hidden');
-    fb.classList.remove('hidden');
-    fb.textContent = (item.name || '?').slice(0, 1).toUpperCase();
-  }
-  itemCard.classList.remove('hidden');
 }
 
 function showSuggest(items) {
@@ -323,9 +322,10 @@ async function loadHistory(itemId, region) {
 }
 
 async function selectItem(item) {
+  currentItem = item;
   suggest.classList.add('hidden');
   searchInput.value = item.name;
-  showItemCard(item);
+  listTitle.textContent = item.name;
 
   const region = regionSelect.value;
   showLoading(true);
@@ -357,7 +357,6 @@ async function doSearch() {
   results.classList.add('hidden');
   toolbar.classList.add('hidden');
   suggest.classList.add('hidden');
-  itemCard.classList.add('hidden');
 
   try {
     const res = await fetch(`/api/search?q=${encodeURIComponent(q)}`);
