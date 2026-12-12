@@ -1,5 +1,6 @@
 import os
 from typing import Any
+from datetime import datetime, timezone, timedelta
 
 from fastapi import FastAPI, Query, HTTPException, Request
 from fastapi.staticfiles import StaticFiles
@@ -27,7 +28,6 @@ CLIENT_SECRET = os.getenv("CLIENT_SECRET", "").strip()
 BOT_TOKEN = os.getenv("BOT_TOKEN")
 WEBAPP_URL = os.getenv("WEBAPP_URL", "")
 
-# .net — актуальный хост (на .com Cloudflare часто кэширует без query)
 if CLIENT_ID and CLIENT_SECRET:
     BASE_URL = os.getenv("PROD_BASE", "https://eapi.stalzone.net")
     MODE = "production"
@@ -55,26 +55,23 @@ LISTING_URL = os.getenv(
     "https://raw.githubusercontent.com/EXBO-Studio/stalzone-database/main/ru/listing.json",
 )
 
-# name_lower -> list of {id, name, category, color}
-ITEM_INDEX: list[dict] = []
-
+# Порядок и названия как в игровом аукционе (упрощённо)
 CATEGORY_META = [
-    {"id": "artefact", "name": "Артефакты", "icon": "◆"},
     {"id": "weapon", "name": "Оружие", "icon": "⚔"},
     {"id": "armor", "name": "Броня", "icon": "◼"},
-    {"id": "attachment", "name": "Обвесы", "icon": "✚"},
+    {"id": "artefact", "name": "Артефакты", "icon": "◆"},
+    {"id": "attachment", "name": "Модули", "icon": "✚"},
     {"id": "bullet", "name": "Патроны", "icon": "•"},
     {"id": "grenade", "name": "Гранаты", "icon": "◎"},
-    {"id": "supply", "name": "Снаряжение", "icon": "◇"},
-    {"id": "medicine", "name": "Медицина", "icon": "+"},
     {"id": "containers", "name": "Контейнеры", "icon": "▣"},
     {"id": "backpacks", "name": "Рюкзаки", "icon": "▢"},
+    {"id": "supply", "name": "Снаряжение", "icon": "◇"},
+    {"id": "medicine", "name": "Медицина", "icon": "+"},
     {"id": "device", "name": "Устройства", "icon": "⚡"},
     {"id": "other", "name": "Прочее", "icon": "…"},
-    {"id": "misc", "name": "Разное", "icon": "·"},
 ]
 
-
+ITEM_INDEX: list[dict] = []
 
 app = FastAPI(title="STALZONE Auction Mini App")
 
@@ -110,12 +107,13 @@ async def load_item_index() -> None:
                 continue
             lines = ((it.get("name") or {}).get("lines") or {})
             name_ru = lines.get("ru") or lines.get("en") or item_id
-            # category from path: /items/artefact/biochemical/zyv9.json
             parts = [p for p in path.strip("/").split("/") if p]
-            # items/weapon/pistol/id.json -> top=weapon, category=weapon/pistol
             if parts and parts[0] == "items":
                 parts = parts[1:]
-            top = parts[0] if parts else ""
+            top = parts[0] if parts else "other"
+            # misc → other
+            if top in ("misc", "weapon_modules"):
+                top = "other" if top == "misc" else "attachment"
             category = "/".join(parts[:-1]) if len(parts) > 1 else top
             items.append(
                 {
@@ -151,6 +149,16 @@ async def api_get(path: str, params: dict = None) -> Any:
         return r.json()
 
 
+def pack_item(it: dict) -> dict:
+    return {
+        "id": it["id"],
+        "name": it["name"],
+        "category": it.get("category") or "",
+        "color": it.get("color") or "",
+        "icon": it.get("icon") or "",
+    }
+
+
 @app.get("/api/status")
 async def status():
     return {
@@ -159,6 +167,76 @@ async def status():
         "webapp_url": WEBAPP_URL or None,
         "has_client": bool(CLIENT_ID and CLIENT_SECRET),
         "items_loaded": len(ITEM_INDEX),
+    }
+
+
+@app.get("/api/categories")
+async def list_categories():
+    counts: dict[str, int] = {}
+    for it in ITEM_INDEX:
+        top = it.get("top") or "other"
+        counts[top] = counts.get(top, 0) + 1
+    out = []
+    for meta in CATEGORY_META:
+        c = counts.get(meta["id"], 0)
+        if c:
+            out.append({**meta, "count": c})
+    known = {m["id"] for m in CATEGORY_META}
+    for top, c in sorted(counts.items()):
+        if top not in known and c:
+            out.append({"id": top, "name": top, "icon": "·", "count": c})
+    return {"categories": out}
+
+
+@app.get("/api/search")
+async def search_items(
+    q: str = Query(""),
+    category: str = Query(""),
+    limit: int = Query(80, ge=1, le=200),
+    offset: int = Query(0, ge=0),
+):
+    q_raw = (q or "").strip()
+    q_lower = q_raw.lower()
+    cat = (category or "").strip().lower()
+
+    pool = ITEM_INDEX
+    if cat:
+        pool = [it for it in ITEM_INDEX if (it.get("top") or "").lower() == cat]
+
+    if not q_lower:
+        slice_ = pool[offset : offset + limit]
+        return {
+            "query": q_raw,
+            "category": cat,
+            "count": len(slice_),
+            "total": len(pool),
+            "results": [pack_item(it) for it in slice_],
+        }
+
+    results = []
+    for it in pool:
+        if it["id"].lower() == q_lower:
+            results.append(pack_item(it))
+            break
+    for it in pool:
+        if q_lower in it["name_l"]:
+            if any(r["id"] == it["id"] for r in results):
+                continue
+            results.append(pack_item(it))
+            if len(results) >= limit:
+                break
+
+    if not results and not cat and q_raw:
+        results.append(
+            {"id": q_raw, "name": q_raw, "category": "", "color": "", "icon": ""}
+        )
+
+    return {
+        "query": q_raw,
+        "category": cat,
+        "count": len(results),
+        "total": len(results),
+        "results": results,
     }
 
 
@@ -190,91 +268,119 @@ async def get_history(
     )
 
 
-
-
-@app.get("/api/categories")
-async def list_categories():
-    counts = {}
-    for it in ITEM_INDEX:
-        top = it.get("top") or "other"
-        counts[top] = counts.get(top, 0) + 1
-    out = []
-    for meta in CATEGORY_META:
-        c = counts.get(meta["id"], 0)
-        if c:
-            out.append({**meta, "count": c})
-    # any unknown tops
-    known = {m["id"] for m in CATEGORY_META}
-    for top, c in sorted(counts.items()):
-        if top not in known and c:
-            out.append({"id": top, "name": top, "icon": "·", "count": c})
-    return {"categories": out}
-
-
-@app.get("/api/search")
-async def search_items(
-    q: str = Query(""),
-    category: str = Query(""),
-    limit: int = Query(80, ge=1, le=200),
-    offset: int = Query(0, ge=0),
+@app.get("/api/auction/{region}/{item_id}/chart")
+async def get_chart(
+    region: str,
+    item_id: str,
+    range: str = Query("week"),  # day | week | month
 ):
-    q_raw = (q or "").strip()
-    q_lower = q_raw.lower()
-    cat = (category or "").strip().lower()
-
-    pool = ITEM_INDEX
-    if cat:
-        pool = [it for it in ITEM_INDEX if (it.get("top") or "").lower() == cat]
-
-    results = []
-
-    def pack(it):
-        return {
-            "id": it["id"],
-            "name": it["name"],
-            "category": it.get("category") or "",
-            "color": it.get("color") or "",
-            "icon": it.get("icon") or "",
-        }
-
-    # только категория — каталог
-    if not q_lower:
-        slice_ = pool[offset : offset + limit]
-        return {
-            "query": q_raw,
-            "category": cat,
-            "count": len(slice_),
-            "total": len(pool),
-            "results": [pack(it) for it in slice_],
-        }
-
-    # точный id
-    for it in pool:
-        if it["id"].lower() == q_lower:
-            results.append(pack(it))
+    """Агрегация истории продаж для графика."""
+    days = {"day": 1, "week": 7, "month": 30}.get(range, 7)
+    # тянем несколько страниц истории
+    prices = []
+    for page in range(5):
+        data = await api_get(
+            f"/{region}/auction/{item_id}/history",
+            params={"limit": 200, "offset": page * 200},
+        )
+        batch = data.get("prices") or []
+        if not batch:
+            break
+        prices.extend(batch)
+        if len(batch) < 200:
             break
 
-    # подстрока по имени
-    for it in pool:
-        if q_lower in it["name_l"]:
-            if any(r["id"] == it["id"] for r in results):
-                continue
-            results.append(pack(it))
-            if len(results) >= limit:
-                break
+    now = datetime.now(timezone.utc)
+    cutoff = now - timedelta(days=days)
+    points = []
+    for p in prices:
+        try:
+            t = datetime.fromisoformat((p.get("time") or "").replace("Z", "+00:00"))
+        except Exception:
+            continue
+        if t < cutoff:
+            continue
+        amount = p.get("amount") or 1
+        price = p.get("price")
+        if price is None:
+            continue
+        unit = price / amount
+        points.append({"t": t.isoformat(), "price": round(unit)})
 
-    if not results and not cat:
-        results.append(
-            {"id": q_raw, "name": q_raw, "category": "", "color": "", "icon": ""}
+    points.sort(key=lambda x: x["t"])
+    return {"range": range, "points": points, "count": len(points)}
+
+
+@app.get("/api/deals")
+async def get_deals(
+    region: str = Query("RU"),
+    limit: int = Query(12, ge=1, le=20),
+):
+    """Простые выгодные лоты: мин. цена лота vs медиана истории (артефакты)."""
+    arts = [it for it in ITEM_INDEX if it.get("top") == "artefact"][:30]
+    deals = []
+    for it in arts:
+        try:
+            lots_data = await api_get(
+                f"/{region}/auction/{it['id']}/lots",
+                params={"limit": 20, "offset": 0, "sort": "buyout_price", "order": "asc"},
+            )
+            hist_data = await api_get(
+                f"/{region}/auction/{it['id']}/history",
+                params={"limit": 40, "offset": 0},
+            )
+        except Exception:
+            continue
+
+        lots = lots_data.get("lots") or []
+        hist = hist_data.get("prices") or []
+        if not lots or not hist:
+            continue
+
+        def lot_price(l):
+            if l.get("buyoutPrice"):
+                return l["buyoutPrice"]
+            if l.get("currentPrice"):
+                return l["currentPrice"]
+            return l.get("startPrice")
+
+        units = []
+        for l in lots:
+            p = lot_price(l)
+            a = l.get("amount") or 1
+            if p:
+                units.append(p / a)
+        if not units:
+            continue
+        min_lot = min(units)
+
+        hist_units = []
+        for h in hist:
+            if h.get("price") is None:
+                continue
+            a = h.get("amount") or 1
+            hist_units.append(h["price"] / a)
+        if not hist_units:
+            continue
+        hist_units.sort()
+        med = hist_units[len(hist_units) // 2]
+        if med <= 0:
+            continue
+        discount = (med - min_lot) / med
+        if discount < 0.08:
+            continue
+        deals.append(
+            {
+                "item": pack_item(it),
+                "min_price": round(min_lot),
+                "median": round(med),
+                "discount": round(discount * 100, 1),
+                "lots": lots_data.get("total") or len(lots),
+            }
         )
 
-    return {
-        "query": q_raw,
-        "category": cat,
-        "count": len(results),
-        "total": len(results),
-        "results": results,
-    }
+    deals.sort(key=lambda d: d["discount"], reverse=True)
+    return {"region": region, "deals": deals[:limit]}
 
 
 bot = None
@@ -293,13 +399,13 @@ if BOT_TOKEN:
             inline_keyboard=[
                 [
                     InlineKeyboardButton(
-                        text="Открыть аукцион",
+                        text="Открыть",
                         web_app=WebAppInfo(url=WEBAPP_URL),
                     )
                 ]
             ]
         )
-        await message.answer("Аукцион <b>STALZONE</b>", reply_markup=kb)
+        await message.answer("STALZONE Аукцион", reply_markup=kb)
 
 
 @app.post("/webhook")

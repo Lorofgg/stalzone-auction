@@ -11,7 +11,7 @@
   <div class="app">
     <header>
       <button type="button" id="menuBtn" class="menu-btn" aria-label="Категории">
-        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none">
           <rect x="3" y="4" width="7" height="7" rx="1.5" stroke="currentColor" stroke-width="1.8"/>
           <rect x="14" y="4" width="7" height="7" rx="1.5" stroke="currentColor" stroke-width="1.8"/>
           <rect x="3" y="13" width="7" height="7" rx="1.5" stroke="currentColor" stroke-width="1.8"/>
@@ -22,153 +22,182 @@
       <div class="mode-badge" id="modeBadge">...</div>
     </header>
 
-    <div id="sideMenu" class="side-menu hidden" aria-hidden="true">
-      <div class="side-backdrop" id="sideBackdrop"></div>
-      <nav class="side-panel">
-        <div class="side-head">
-          <strong>Категории</strong>
-          <button type="button" id="sideClose" class="side-close">✕</button>
-        </div>
-        <div id="catList"></div>
+    <!-- Главные вкладки приложения -->
+    <nav class="app-tabs">
+      <button type="button" class="app-tab active" data-view="home">Главная</button>
+      <button type="button" class="app-tab" data-view="market">Рынок</button>
+    </nav>
 
-        <div class="side-filters">
-          <div class="side-filters-title">Фильтры лотов</div>
-          <label class="f-label">Редкость
-            <select id="fQlt">
-              <option value="">Любая</option>
-              <option value="0">обыч</option>
-              <option value="1">необ</option>
-              <option value="2">особ</option>
-              <option value="3">редк</option>
-              <option value="4">искл</option>
-              <option value="5">лег</option>
-            </select>
-          </label>
-          <label class="f-label">Заточка
-            <select id="fUpg">
-              <option value="">Любая</option>
-              <option value="0">+0</option>
-              <option value="1">+1</option>
-              <option value="2">+2</option>
-              <option value="3">+3</option>
-              <option value="4">+4</option>
-              <option value="5">+5</option>
-              <option value="6">+6</option>
-              <option value="7">+7</option>
-              <option value="8">+8</option>
-              <option value="9">+9</option>
-              <option value="10">+10</option>
-              <option value="11">+11</option>
-              <option value="12">+12</option>
-              <option value="13">+13</option>
-              <option value="14">+14</option>
-              <option value="15">+15</option>
-            </select>
-          </label>
-          <div class="f-row">
-            <label class="f-label">% от
-              <input type="number" id="fPctFrom" placeholder="0" min="0" max="100" />
-            </label>
-            <label class="f-label">% до
-              <input type="number" id="fPctTo" placeholder="100" min="0" max="100" />
-            </label>
+    <!-- ===== ГЛАВНАЯ ===== -->
+    <section id="viewHome" class="view">
+      <div class="home-head">
+        <h2>Выгодные лоты</h2>
+        <button type="button" id="refreshDeals" class="small-btn">Обновить</button>
+      </div>
+      <p class="home-hint">Скидка к медиане продаж (артефакты). Чем выше % — тем дешевле рынок.</p>
+      <div id="dealsList" class="deals-list"></div>
+      <div id="dealsLoading" class="loading">Ищем скидки…</div>
+      <div id="dealsError" class="error hidden"></div>
+    </section>
+
+    <!-- ===== РЫНОК ===== -->
+    <section id="viewMarket" class="view hidden">
+      <div id="sideMenu" class="side-menu hidden">
+        <div class="side-backdrop" id="sideBackdrop"></div>
+        <nav class="side-panel">
+          <div class="side-head">
+            <strong>Категории</strong>
+            <button type="button" id="sideClose" class="side-close">✕</button>
           </div>
-          <p class="f-hint">Фильтры режут лоты по полю additional (если API его отдаёт).</p>
-        </div>
-      </nav>
-    </div>
-
-    <div class="search-box">
-      <input type="text" id="searchInput" placeholder="Название или id..." autocomplete="off" />
-      <button id="searchBtn">Найти</button>
-    </div>
-
-    <div class="region-select">
-      <label>Регион</label>
-      <select id="regionSelect">
-        <option value="RU">RU</option>
-        <option value="EU">EU</option>
-        <option value="NA">NA</option>
-        <option value="SEA">SEA</option>
-      </select>
-      <span class="active-cat" id="activeCatLabel"></span>
-    </div>
-
-    <div id="suggest" class="suggest hidden"></div>
-
-    <div id="toolbar" class="toolbar hidden">
-      <div class="toolbar-title" id="listTitle"></div>
-      <select id="sortSelect">
-        <option value="price_asc">Цена ↑</option>
-        <option value="price_desc">Цена ↓</option>
-        <option value="unit_asc">За шт. ↑</option>
-        <option value="unit_desc">За шт. ↓</option>
-        <option value="amount_desc">Кол-во ↓</option>
-        <option value="amount_asc">Кол-во ↑</option>
-        <option value="end_asc">Скоро конец</option>
-        <option value="end_desc">Долго висят</option>
-      </select>
-    </div>
-
-    <div id="results" class="results hidden">
-      <div class="tabs">
-        <button class="tab active" data-tab="lots">Лоты</button>
-        <button class="tab" data-tab="history">История</button>
+          <div id="catList"></div>
+        </nav>
       </div>
 
-      <div id="lotsPanel" class="panel">
-        <div class="stats" id="lotsStats"></div>
-        <div class="table-wrap">
-          <table class="lots-table">
-            <thead>
-              <tr>
-                <th class="col-icon"></th>
-                <th class="col-name">Предмет</th>
-                <th class="col-price">Цена</th>
-                <th class="col-unit" id="lotsUnitHead">За шт.</th>
-                <th class="col-end">Конец</th>
-              </tr>
-            </thead>
-            <tbody id="lotsBody"></tbody>
-          </table>
+      <div class="search-box">
+        <input type="text" id="searchInput" placeholder="Название предмета..." autocomplete="off" />
+        <button id="searchBtn">Найти</button>
+      </div>
+
+      <div class="region-select">
+        <label>Регион</label>
+        <select id="regionSelect">
+          <option value="RU">RU</option>
+          <option value="EU">EU</option>
+          <option value="NA">NA</option>
+          <option value="SEA">SEA</option>
+        </select>
+        <span class="active-cat" id="activeCatLabel"></span>
+      </div>
+
+      <button type="button" id="filtersToggle" class="filters-toggle">
+        <span>Фильтры лотов</span>
+        <span id="filtersArrow" class="filters-arrow">▼</span>
+      </button>
+      <div id="filtersPanel" class="filters-panel hidden">
+        <label class="f-label">Редкость
+          <select id="fRarity">
+            <option value="">Любая</option>
+            <option value="нов">нов</option>
+            <option value="стал">стал</option>
+            <option value="вет">вет</option>
+            <option value="маст">маст</option>
+            <option value="лег">лег</option>
+            <option value="сез">сез</option>
+            <option value="обыч">обыч</option>
+            <option value="необ">необ</option>
+            <option value="особ">особ</option>
+            <option value="редк">редк</option>
+            <option value="искл">искл</option>
+          </select>
+        </label>
+        <label class="f-label">Заточка
+          <select id="fUpg">
+            <option value="">Любая</option>
+            <option value="0">+0</option>
+            <option value="1">+1</option>
+            <option value="2">+2</option>
+            <option value="3">+3</option>
+            <option value="4">+4</option>
+            <option value="5">+5</option>
+            <option value="6">+6</option>
+            <option value="7">+7</option>
+            <option value="8">+8</option>
+            <option value="9">+9</option>
+            <option value="10">+10</option>
+            <option value="11">+11</option>
+            <option value="12">+12</option>
+            <option value="13">+13</option>
+            <option value="14">+14</option>
+            <option value="15">+15</option>
+          </select>
+        </label>
+        <div class="f-row">
+          <label class="f-label">% от<input type="number" id="fPctFrom" placeholder="—" min="0" max="100" /></label>
+          <label class="f-label">% до<input type="number" id="fPctTo" placeholder="—" min="0" max="100" /></label>
         </div>
-        <div class="pager" id="lotsPager">
-          <button type="button" id="lotsPrev" class="pager-btn">←</button>
-          <span class="pager-info" id="lotsPageInfo">1</span>
-          <button type="button" id="lotsNext" class="pager-btn">→</button>
+        <button type="button" id="filtersReset" class="filters-reset">Сбросить</button>
+      </div>
+
+      <div id="suggest" class="suggest hidden"></div>
+
+      <div id="toolbar" class="toolbar hidden">
+        <div class="toolbar-title" id="listTitle"></div>
+        <select id="sortSelect">
+          <option value="price_asc">Цена ↑</option>
+          <option value="price_desc">Цена ↓</option>
+          <option value="unit_asc">За шт. ↑</option>
+          <option value="unit_desc">За шт. ↓</option>
+          <option value="amount_desc">Кол-во ↓</option>
+          <option value="end_asc">Скоро конец</option>
+          <option value="end_desc">Долго висят</option>
+        </select>
+      </div>
+
+      <!-- график -->
+      <div id="chartBox" class="chart-box hidden">
+        <div class="chart-ranges">
+          <button type="button" class="range-btn active" data-range="day">День</button>
+          <button type="button" class="range-btn" data-range="week">Неделя</button>
+          <button type="button" class="range-btn" data-range="month">Месяц</button>
+        </div>
+        <canvas id="priceChart" width="320" height="120"></canvas>
+        <div class="chart-empty hidden" id="chartEmpty">Мало продаж за период</div>
+      </div>
+
+      <div id="results" class="results hidden">
+        <div class="tabs">
+          <button class="tab active" data-tab="lots">Лоты</button>
+          <button class="tab" data-tab="history">История</button>
+        </div>
+        <div id="lotsPanel" class="panel">
+          <div class="stats" id="lotsStats"></div>
+          <div class="table-wrap">
+            <table class="lots-table">
+              <thead>
+                <tr>
+                  <th class="col-icon"></th>
+                  <th class="col-name">Предмет</th>
+                  <th class="col-price">Цена</th>
+                  <th class="col-unit" id="lotsUnitHead">За шт.</th>
+                  <th class="col-end">Конец</th>
+                </tr>
+              </thead>
+              <tbody id="lotsBody"></tbody>
+            </table>
+          </div>
+          <div class="pager">
+            <button type="button" id="lotsPrev" class="pager-btn">←</button>
+            <span class="pager-info" id="lotsPageInfo">1</span>
+            <button type="button" id="lotsNext" class="pager-btn">→</button>
+          </div>
+        </div>
+        <div id="historyPanel" class="panel hidden">
+          <div class="stats" id="historyStats"></div>
+          <div class="table-wrap">
+            <table class="lots-table">
+              <thead>
+                <tr>
+                  <th class="col-icon"></th>
+                  <th class="col-name">Предмет</th>
+                  <th class="col-price">Цена</th>
+                  <th class="col-unit" id="histUnitHead">За шт.</th>
+                  <th class="col-end">Время</th>
+                </tr>
+              </thead>
+              <tbody id="historyBody"></tbody>
+            </table>
+          </div>
+          <div class="pager">
+            <button type="button" id="histPrev" class="pager-btn">←</button>
+            <span class="pager-info" id="histPageInfo">1</span>
+            <button type="button" id="histNext" class="pager-btn">→</button>
+          </div>
         </div>
       </div>
 
-      <div id="historyPanel" class="panel hidden">
-        <div class="stats" id="historyStats"></div>
-        <div class="table-wrap">
-          <table class="lots-table">
-            <thead>
-              <tr>
-                <th class="col-icon"></th>
-                <th class="col-name">Предмет</th>
-                <th class="col-price">Цена</th>
-                <th class="col-unit" id="histUnitHead">За шт.</th>
-                <th class="col-end">Время</th>
-              </tr>
-            </thead>
-            <tbody id="historyBody"></tbody>
-          </table>
-        </div>
-        <div class="pager" id="histPager">
-          <button type="button" id="histPrev" class="pager-btn">←</button>
-          <span class="pager-info" id="histPageInfo">1</span>
-          <button type="button" id="histNext" class="pager-btn">→</button>
-        </div>
-      </div>
-    </div>
-
-    <div id="loading" class="loading hidden">Загрузка...</div>
-    <div id="error" class="error hidden"></div>
-
-    <footer>
-      <small>Прототип • API STALZONE</small>
-    </footer>
+      <div id="loading" class="loading hidden">Загрузка...</div>
+      <div id="error" class="error hidden"></div>
+    </section>
   </div>
   <script src="/static/app.js"></script>
 </body>
