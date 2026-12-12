@@ -60,6 +60,8 @@ function closeMenu() {
   sideMenu.setAttribute('aria-hidden', 'true');
 }
 menuBtn.addEventListener('click', openMenu);
+const searchChevron = $('#searchChevron');
+if (searchChevron) searchChevron.addEventListener('click', openMenu);
 $('#sideClose').addEventListener('click', closeMenu);
 $('#sideBackdrop').addEventListener('click', closeMenu);
 
@@ -84,13 +86,15 @@ async function loadCategories() {
       btn.addEventListener('click', () => selectCategory(c.id, c.name));
       box.appendChild(btn);
     });
-    document.querySelector('.side-item[data-category=""]')?.addEventListener('click', () => {
-      selectCategory('', 'Все');
-    });
   } catch (e) {
     console.error(e);
   }
 }
+
+// «Все предметы» из разметки
+document.querySelector('.side-item[data-category=""]')?.addEventListener('click', () => {
+  selectCategory('', '');
+});
 
 function selectCategory(id, name) {
   activeCategory = id || '';
@@ -99,20 +103,31 @@ function selectCategory(id, name) {
   });
   activeCatLabel.textContent = activeCategory ? name : '';
   closeMenu();
-  // если категория выбрана без текста — показать список предметов
+  errorEl.classList.add('hidden');
   if (activeCategory) {
     browseCategory();
+  } else {
+    suggest.classList.add('hidden');
   }
 }
 
 async function browseCategory() {
+  if (!activeCategory) {
+    suggest.classList.add('hidden');
+    return;
+  }
   showLoading(true);
   results.classList.add('hidden');
   toolbar.classList.add('hidden');
   suggest.classList.add('hidden');
+  errorEl.classList.add('hidden');
   try {
-    const url = `/api/search?q=&category=${encodeURIComponent(activeCategory)}&limit=60`;
+    const url = `/api/search?category=${encodeURIComponent(activeCategory)}&limit=120`;
     const res = await fetch(url);
+    if (!res.ok) {
+      const t = await res.text();
+      throw new Error('Поиск категории: ' + res.status + ' ' + t.slice(0, 120));
+    }
     const data = await res.json();
     const items = data.results || [];
     showLoading(false);
@@ -251,14 +266,14 @@ function updateLotsPager() {
   $('#lotsPageInfo').textContent = `${lotsPage + 1} / ${pages}`;
   $('#lotsPrev').disabled = lotsPage <= 0;
   $('#lotsNext').disabled = lotsPage >= pages - 1;
-  $('#lotsPager').classList.toggle('hidden', lotsTotal <= PAGE_SIZE);
+  $('#lotsPager').classList.remove('hidden');
 }
 function updateHistPager() {
   const pages = pageCount(histTotal);
   $('#histPageInfo').textContent = `${histPage + 1} / ${pages}`;
   $('#histPrev').disabled = histPage <= 0;
   $('#histNext').disabled = histPage >= pages - 1;
-  $('#histPager').classList.toggle('hidden', histTotal <= PAGE_SIZE);
+  $('#histPager').classList.remove('hidden');
 }
 
 function renderLots() {
@@ -463,19 +478,29 @@ async function selectItem(item) {
 
 async function doSearch() {
   const q = searchInput.value.trim();
-  if (!q && !activeCategory) return;
+  if (!q && activeCategory) {
+    await browseCategory();
+    return;
+  }
+  if (!q) return;
   showLoading(true);
   results.classList.add('hidden');
   toolbar.classList.add('hidden');
   suggest.classList.add('hidden');
+  errorEl.classList.add('hidden');
   try {
-    let url = `/api/search?q=${encodeURIComponent(q)}&limit=40`;
+    let url = `/api/search?q=${encodeURIComponent(q)}&limit=50`;
     if (activeCategory) url += `&category=${encodeURIComponent(activeCategory)}`;
     const res = await fetch(url);
+    if (!res.ok) {
+      const t = await res.text();
+      throw new Error('Ошибка поиска: ' + res.status);
+    }
     const data = await res.json();
     const items = data.results || [];
     if (!items.length) {
       showError('Предмет не найден');
+      showLoading(false);
       return;
     }
     if (items.length === 1) {

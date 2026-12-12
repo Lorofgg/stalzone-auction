@@ -212,67 +212,69 @@ async def list_categories():
 
 
 @app.get("/api/search")
-async def search_items(q: str = Query(..., min_length=1), limit: int = Query(100, ge=1, le=200)):
+async def search_items(
+    q: str = Query(""),
+    category: str = Query(""),
+    limit: int = Query(80, ge=1, le=200),
+    offset: int = Query(0, ge=0),
+):
     q_raw = (q or "").strip()
     q_lower = q_raw.lower()
     cat = (category or "").strip().lower()
-    results = []
 
     pool = ITEM_INDEX
     if cat:
         pool = [it for it in ITEM_INDEX if (it.get("top") or "").lower() == cat]
 
+    results = []
 
-    # точное совпадение id
+    def pack(it):
+        return {
+            "id": it["id"],
+            "name": it["name"],
+            "category": it.get("category") or "",
+            "color": it.get("color") or "",
+            "icon": it.get("icon") or "",
+        }
+
+    # только категория — каталог
+    if not q_lower:
+        slice_ = pool[offset : offset + limit]
+        return {
+            "query": q_raw,
+            "category": cat,
+            "count": len(slice_),
+            "total": len(pool),
+            "results": [pack(it) for it in slice_],
+        }
+
+    # точный id
     for it in pool:
         if it["id"].lower() == q_lower:
-            results.append(
-                {
-                    "id": it["id"],
-                    "name": it["name"],
-                    "category": it["category"],
-                    "color": it["color"],
-                    "icon": it.get("icon") or "",
-                }
-            )
+            results.append(pack(it))
             break
 
-    # если пустой q и есть category — просто список категории
-    if not q_lower and cat:
-        for it in pool[:limit]:
-            results.append(
-                {
-                    "id": it["id"],
-                    "name": it["name"],
-                    "category": it["category"],
-                    "color": it["color"],
-                    "icon": it.get("icon") or "",
-                }
-            )
-        return {"query": q, "category": cat, "count": len(results), "results": results}
-
-    # поиск по названию
+    # подстрока по имени
     for it in pool:
         if q_lower in it["name_l"]:
             if any(r["id"] == it["id"] for r in results):
                 continue
-            results.append(
-                {
-                    "id": it["id"],
-                    "name": it["name"],
-                    "category": it["category"],
-                    "color": it["color"],
-                    "icon": it.get("icon") or "",
-                }
-            )
+            results.append(pack(it))
             if len(results) >= limit:
                 break
 
-    # fallback: сам запрос как id
-    if not results:
-        results.append({"id": q_raw, "name": q_raw, "category": "", "color": ""})
+    if not results and not cat:
+        results.append(
+            {"id": q_raw, "name": q_raw, "category": "", "color": "", "icon": ""}
+        )
 
-    return {"query": q, "count": len(results), "results": results}
+    return {
+        "query": q_raw,
+        "category": cat,
+        "count": len(results),
+        "total": len(results),
+        "results": results,
+    }
 
 
 bot = None
