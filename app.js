@@ -8,8 +8,20 @@ if (tg) {
   document.documentElement.style.setProperty('--accent', tg.themeParams.button_color || '#6c8cff');
 }
 
-const $ = (sel) => document.querySelector(sel);
-const $$ = (sel) => document.querySelectorAll(sel);
+const $ = (s) => document.querySelector(s);
+const $$ = (s) => document.querySelectorAll(s);
+
+const ICON_BASE = 'https://raw.githubusercontent.com/EXBO-Studio/stalzone-database/main/ru';
+
+const RANK_LABELS = {
+  DEFAULT: 'Обычный',
+  RANK_NEWBIE: 'Новичок',
+  RANK_STALKER: 'Сталкер',
+  RANK_VETERAN: 'Ветеран',
+  RANK_MASTER: 'Мастер',
+  RANK_LEGEND: 'Легенда',
+  RANK_SEASON: 'Сезон',
+};
 
 const searchInput = $('#searchInput');
 const searchBtn = $('#searchBtn');
@@ -23,28 +35,25 @@ const lotsStats = $('#lotsStats');
 const historyStats = $('#historyStats');
 const modeBadge = $('#modeBadge');
 const suggest = $('#suggest');
-const filters = $('#filters');
-const filterQlt = $('#filterQlt');
-const filterPtn = $('#filterPtn');
-const filterUpg = $('#filterUpg');
-const filterHint = $('#filterHint');
-const currentItemEl = $('#currentItem');
+const itemCard = $('#itemCard');
+const toolbar = $('#toolbar');
+const sortSelect = $('#sortSelect');
 
 let currentItem = null;
 let rawLots = [];
 let rawHistory = [];
 
 fetch('/api/status')
-  .then(r => r.json())
-  .then(d => {
+  .then((r) => r.json())
+  .then((d) => {
     modeBadge.textContent = (d.mode || 'demo').toUpperCase();
     if (d.mode === 'production') modeBadge.style.background = '#3dd68c';
   })
   .catch(() => {});
 
-$$('.tab').forEach(tab => {
+$$('.tab').forEach((tab) => {
   tab.addEventListener('click', () => {
-    $$('.tab').forEach(t => t.classList.remove('active'));
+    $$('.tab').forEach((t) => t.classList.remove('active'));
     tab.classList.add('active');
     const name = tab.dataset.tab;
     $('#lotsPanel').classList.toggle('hidden', name !== 'lots');
@@ -52,205 +61,30 @@ $$('.tab').forEach(tab => {
   });
 });
 
-function showLoading(show) {
-  loading.classList.toggle('hidden', !show);
+function showLoading(v) {
+  loading.classList.toggle('hidden', !v);
   errorEl.classList.add('hidden');
 }
-
 function showError(msg) {
   errorEl.textContent = msg;
   errorEl.classList.remove('hidden');
   results.classList.add('hidden');
+  toolbar.classList.add('hidden');
 }
-
 function formatPrice(n) {
   if (n == null || n === 0) return '—';
   return Number(n).toLocaleString('ru-RU') + ' ₽';
 }
-
 function formatDate(iso) {
   if (!iso) return '—';
   const d = new Date(iso);
   return d.toLocaleString('ru-RU', {
-    day: '2-digit', month: '2-digit',
-    hour: '2-digit', minute: '2-digit'
+    day: '2-digit',
+    month: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
   });
 }
-
-function getAdditional(row) {
-  return (row && typeof row.additional === 'object' && row.additional) ? row.additional : {};
-}
-
-function lotPrice(lot) {
-  // выкуп, иначе текущая/стартовая ставка
-  if (lot.buyoutPrice) return lot.buyoutPrice;
-  if (lot.currentPrice) return lot.currentPrice;
-  return lot.startPrice ?? null;
-}
-
-function variantLabel(row) {
-  const a = getAdditional(row);
-  const parts = [];
-  if (a.qlt != null && a.qlt !== '') parts.push('q' + a.qlt);
-  if (a.ptn != null && a.ptn !== '') parts.push('p' + a.ptn);
-  const upg = a.upgrade ?? a.enhancement ?? a.level ?? a.upg;
-  if (upg != null && upg !== '') parts.push('+' + upg);
-  return parts.length ? parts.join(' ') : '—';
-}
-
-function uniqueValues(rows, keyFn) {
-  const set = new Set();
-  rows.forEach(r => {
-    const v = keyFn(r);
-    if (v != null && v !== '') set.add(String(v));
-  });
-  return [...set].sort((a, b) => {
-    const na = Number(a), nb = Number(b);
-    if (!Number.isNaN(na) && !Number.isNaN(nb)) return na - nb;
-    return a.localeCompare(b, 'ru');
-  });
-}
-
-function fillSelect(sel, values, labelAll) {
-  const cur = sel.value;
-  sel.innerHTML = `<option value="">${labelAll}</option>`;
-  values.forEach(v => {
-    const o = document.createElement('option');
-    o.value = v;
-    o.textContent = v;
-    sel.appendChild(o);
-  });
-  if ([...sel.options].some(o => o.value === cur)) sel.value = cur;
-}
-
-function rebuildFilters() {
-  const all = [...rawLots, ...rawHistory];
-  const qlts = uniqueValues(all, r => getAdditional(r).qlt);
-  const ptns = uniqueValues(all, r => getAdditional(r).ptn);
-  const upgs = uniqueValues(all, r => {
-    const a = getAdditional(r);
-    return a.upgrade ?? a.enhancement ?? a.level ?? a.upg;
-  });
-  fillSelect(filterQlt, qlts, 'Все');
-  fillSelect(filterPtn, ptns, 'Все');
-  fillSelect(filterUpg, upgs, 'Все');
-
-  const hasAny = qlts.length || ptns.length || upgs.length;
-  filters.classList.toggle('hidden', false);
-  filterHint.textContent = hasAny
-    ? 'Фильтры по полям лота (qlt / ptn / заточка). Если у предмета в API пустой additional — варианты будут только «Все».'
-    : 'У этих лотов API не прислал qlt/ptn/заточку (additional пустой). Фильтры появятся, когда данные будут.';
-}
-
-function matchFilters(row) {
-  const a = getAdditional(row);
-  if (filterQlt.value && String(a.qlt) !== filterQlt.value) return false;
-  if (filterPtn.value && String(a.ptn) !== filterPtn.value) return false;
-  if (filterUpg.value) {
-    const upg = a.upgrade ?? a.enhancement ?? a.level ?? a.upg;
-    if (String(upg) !== filterUpg.value) return false;
-  }
-  return true;
-}
-
-function renderLots() {
-  const lots = rawLots.filter(matchFilters);
-  lotsBody.innerHTML = '';
-  if (!lots.length) {
-    lotsStats.textContent = 'Активных лотов нет (или отфильтрованы)';
-    return;
-  }
-  lotsStats.textContent = `Лотов: ${lots.length}` + (rawLots.length !== lots.length ? ` из ${rawLots.length}` : '');
-  lots.forEach(lot => {
-    const amount = lot.amount || 1;
-    const price = lotPrice(lot);
-    const perUnit = price != null ? Math.round(price / amount) : null;
-    const tr = document.createElement('tr');
-    tr.innerHTML = `
-      <td>${amount}</td>
-      <td class="price">${formatPrice(price)}</td>
-      <td>${formatPrice(perUnit)}</td>
-      <td class="muted">${variantLabel(lot)}</td>
-      <td>${formatDate(lot.endTime)}</td>
-    `;
-    lotsBody.appendChild(tr);
-  });
-}
-
-function renderHistory() {
-  const prices = rawHistory.filter(matchFilters);
-  historyBody.innerHTML = '';
-  if (!prices.length) {
-    historyStats.textContent = 'История пуста (или отфильтрована)';
-    return;
-  }
-  let totalPerUnit = 0, count = 0;
-  prices.forEach(p => {
-    const amount = p.amount || 1;
-    if (p.price != null) {
-      totalPerUnit += p.price / amount;
-      count++;
-    }
-  });
-  const avg = count ? Math.round(totalPerUnit / count) : null;
-  historyStats.textContent =
-    `Продажи: ${prices.length}` +
-    (rawHistory.length !== prices.length ? ` из ${rawHistory.length}` : '') +
-    (avg ? ` • Средняя ≈ ${formatPrice(avg)}` : '');
-
-  prices.forEach(p => {
-    const amount = p.amount || 1;
-    const perUnit = p.price != null ? Math.round(p.price / amount) : null;
-    const tr = document.createElement('tr');
-    tr.innerHTML = `
-      <td>${amount}</td>
-      <td class="price">${formatPrice(p.price)}</td>
-      <td>${formatPrice(perUnit)}</td>
-      <td class="muted">${variantLabel(p)}</td>
-      <td>${formatDate(p.time)}</td>
-    `;
-    historyBody.appendChild(tr);
-  });
-}
-
-function applyFilters() {
-  renderLots();
-  renderHistory();
-}
-
-[filterQlt, filterPtn, filterUpg].forEach(el => {
-  el.addEventListener('change', applyFilters);
-});
-
-async function loadLots(itemId, region) {
-  const r = await fetch(`/api/auction/${region}/${encodeURIComponent(itemId)}/lots?limit=100&sort=buyout_price&order=asc`);
-  if (!r.ok) throw new Error('Не удалось загрузить лоты');
-  return r.json();
-}
-
-async function loadHistory(itemId, region) {
-  const r = await fetch(`/api/auction/${region}/${encodeURIComponent(itemId)}/history?limit=100`);
-  if (!r.ok) throw new Error('Не удалось загрузить историю');
-  return r.json();
-}
-
-function showSuggest(items) {
-  suggest.innerHTML = '';
-  if (!items.length) {
-    suggest.classList.add('hidden');
-    return;
-  }
-  items.forEach(it => {
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'suggest-item';
-    btn.innerHTML = `<strong>${escapeHtml(it.name)}</strong><span>${escapeHtml(it.id)}${it.category ? ' · ' + escapeHtml(it.category) : ''}</span>`;
-    btn.addEventListener('click', () => selectItem(it));
-    suggest.appendChild(btn);
-  });
-  suggest.classList.remove('hidden');
-}
-
 function escapeHtml(s) {
   return String(s)
     .replace(/&/g, '&amp;')
@@ -259,16 +93,244 @@ function escapeHtml(s) {
     .replace(/"/g, '&quot;');
 }
 
-async function selectItem(item) {
+function lotPrice(lot) {
+  if (lot.buyoutPrice) return lot.buyoutPrice;
+  if (lot.currentPrice) return lot.currentPrice;
+  return lot.startPrice ?? null;
+}
+function lotUnit(lot) {
+  const p = lotPrice(lot);
+  const a = lot.amount || 1;
+  return p != null ? p / a : null;
+}
+function histUnit(p) {
+  const a = p.amount || 1;
+  return p.price != null ? p.price / a : null;
+}
+
+function sortLots(list) {
+  const mode = sortSelect.value;
+  const arr = [...list];
+  const cmpNum = (a, b) => (a == null) - (b == null) || a - b;
+  arr.sort((a, b) => {
+    switch (mode) {
+      case 'price_desc':
+        return cmpNum(lotPrice(b), lotPrice(a));
+      case 'unit_asc':
+        return cmpNum(lotUnit(a), lotUnit(b));
+      case 'unit_desc':
+        return cmpNum(lotUnit(b), lotUnit(a));
+      case 'amount_asc':
+        return cmpNum(a.amount || 1, b.amount || 1);
+      case 'amount_desc':
+        return cmpNum(b.amount || 1, a.amount || 1);
+      case 'end_asc':
+        return String(a.endTime || '').localeCompare(String(b.endTime || ''));
+      case 'end_desc':
+        return String(b.endTime || '').localeCompare(String(a.endTime || ''));
+      case 'price_asc':
+      default:
+        return cmpNum(lotPrice(a), lotPrice(b));
+    }
+  });
+  return arr;
+}
+
+function sortHistory(list) {
+  const mode = sortSelect.value;
+  const arr = [...list];
+  const cmpNum = (a, b) => (a == null) - (b == null) || a - b;
+  arr.sort((a, b) => {
+    switch (mode) {
+      case 'price_desc':
+        return cmpNum(b.price, a.price);
+      case 'unit_asc':
+        return cmpNum(histUnit(a), histUnit(b));
+      case 'unit_desc':
+        return cmpNum(histUnit(b), histUnit(a));
+      case 'amount_asc':
+        return cmpNum(a.amount || 1, b.amount || 1);
+      case 'amount_desc':
+        return cmpNum(b.amount || 1, a.amount || 1);
+      case 'end_asc':
+        return String(a.time || '').localeCompare(String(b.time || ''));
+      case 'end_desc':
+        return String(b.time || '').localeCompare(String(a.time || ''));
+      case 'price_asc':
+      default:
+        return cmpNum(a.price, b.price);
+    }
+  });
+  return arr;
+}
+
+function renderLots() {
+  const lots = sortLots(rawLots);
+  lotsBody.innerHTML = '';
+  if (!lots.length) {
+    lotsStats.textContent = 'Активных лотов нет';
+    return;
+  }
+  const units = lots.map(lotUnit).filter((x) => x != null);
+  const minU = units.length ? Math.min(...units) : null;
+  lotsStats.textContent =
+    `Лотов: ${lots.length}` +
+    (minU != null ? ` • от ${formatPrice(Math.round(minU))} за шт.` : '');
+
+  lots.forEach((lot) => {
+    const amount = lot.amount || 1;
+    const price = lotPrice(lot);
+    const unit = lotUnit(lot);
+    const tr = document.createElement('tr');
+    if (unit != null && minU != null && unit === minU) tr.classList.add('best');
+    tr.innerHTML = `
+      <td>${amount}</td>
+      <td class="price">${formatPrice(price)}</td>
+      <td>${formatPrice(unit != null ? Math.round(unit) : null)}</td>
+      <td>${formatDate(lot.endTime)}</td>
+    `;
+    lotsBody.appendChild(tr);
+  });
+}
+
+function renderHistory() {
+  const prices = sortHistory(rawHistory);
+  historyBody.innerHTML = '';
+  if (!prices.length) {
+    historyStats.textContent = 'История пуста';
+    return;
+  }
+  let sum = 0,
+    n = 0;
+  prices.forEach((p) => {
+    const u = histUnit(p);
+    if (u != null) {
+      sum += u;
+      n++;
+    }
+  });
+  const avg = n ? Math.round(sum / n) : null;
+  historyStats.textContent =
+    `Продажи: ${prices.length}` + (avg != null ? ` • средняя ≈ ${formatPrice(avg)}` : '');
+
+  prices.forEach((p) => {
+    const amount = p.amount || 1;
+    const unit = histUnit(p);
+    const tr = document.createElement('tr');
+    tr.innerHTML = `
+      <td>${amount}</td>
+      <td class="price">${formatPrice(p.price)}</td>
+      <td>${formatPrice(unit != null ? Math.round(unit) : null)}</td>
+      <td>${formatDate(p.time)}</td>
+    `;
+    historyBody.appendChild(tr);
+  });
+}
+
+function applySort() {
+  renderLots();
+  renderHistory();
+}
+sortSelect.addEventListener('change', applySort);
+
+function categoryLabel(cat) {
+  if (!cat) return '';
+  const map = {
+    artefact: 'Артефакт',
+    weapon: 'Оружие',
+    armor: 'Броня',
+    supply: 'Снаряжение',
+    medicine: 'Медицина',
+    food: 'Еда',
+    ammo: 'Патроны',
+    attachment: 'Обвес',
+    container: 'Контейнер',
+    other: 'Прочее',
+  };
+  const parts = cat.split('/');
+  return parts
+    .map((p) => map[p] || p.replace(/_/g, ' '))
+    .join(' / ');
+}
+
+function showItemCard(item) {
   currentItem = item;
+  $('#itemName').textContent = item.name || item.id;
+  $('#itemId').textContent = item.id;
+  $('#itemCat').textContent = categoryLabel(item.category || '');
+  const rank = RANK_LABELS[item.color] || item.color || '';
+  const rankEl = $('#itemRank');
+  rankEl.textContent = rank;
+  rankEl.className = 'item-rank ' + (item.color || '').toLowerCase();
+
+  const img = $('#itemIcon');
+  const fb = $('#itemIconFallback');
+  if (item.icon) {
+    img.src = ICON_BASE + item.icon;
+    img.classList.remove('hidden');
+    fb.classList.add('hidden');
+    img.onerror = () => {
+      img.classList.add('hidden');
+      fb.classList.remove('hidden');
+      fb.textContent = (item.name || '?').slice(0, 1).toUpperCase();
+    };
+  } else {
+    img.classList.add('hidden');
+    fb.classList.remove('hidden');
+    fb.textContent = (item.name || '?').slice(0, 1).toUpperCase();
+  }
+  itemCard.classList.remove('hidden');
+}
+
+function showSuggest(items) {
+  suggest.innerHTML = '';
+  if (!items.length) {
+    suggest.classList.add('hidden');
+    return;
+  }
+  items.forEach((it) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'suggest-item';
+    const iconHtml = it.icon
+      ? `<img class="suggest-icon" src="${ICON_BASE}${escapeHtml(it.icon)}" alt="" onerror="this.style.display='none'" />`
+      : `<span class="suggest-icon-fb">${escapeHtml((it.name || '?')[0])}</span>`;
+    btn.innerHTML = `
+      ${iconHtml}
+      <span class="suggest-text">
+        <strong>${escapeHtml(it.name)}</strong>
+        <span>${escapeHtml(it.id)}${it.category ? ' · ' + escapeHtml(categoryLabel(it.category)) : ''}</span>
+      </span>`;
+    btn.addEventListener('click', () => selectItem(it));
+    suggest.appendChild(btn);
+  });
+  suggest.classList.remove('hidden');
+}
+
+async function loadLots(itemId, region) {
+  const r = await fetch(
+    `/api/auction/${region}/${encodeURIComponent(itemId)}/lots?limit=100&sort=buyout_price&order=asc`
+  );
+  if (!r.ok) throw new Error('Не удалось загрузить лоты');
+  return r.json();
+}
+async function loadHistory(itemId, region) {
+  const r = await fetch(
+    `/api/auction/${region}/${encodeURIComponent(itemId)}/history?limit=100`
+  );
+  if (!r.ok) throw new Error('Не удалось загрузить историю');
+  return r.json();
+}
+
+async function selectItem(item) {
   suggest.classList.add('hidden');
-  currentItemEl.textContent = `${item.name} (${item.id})`;
-  currentItemEl.classList.remove('hidden');
   searchInput.value = item.name;
+  showItemCard(item);
 
   const region = regionSelect.value;
   showLoading(true);
   results.classList.add('hidden');
+  toolbar.classList.add('hidden');
 
   try {
     const [lotsData, historyData] = await Promise.all([
@@ -277,9 +339,9 @@ async function selectItem(item) {
     ]);
     rawLots = lotsData.lots || [];
     rawHistory = historyData.prices || [];
-    rebuildFilters();
-    applyFilters();
+    applySort();
     results.classList.remove('hidden');
+    toolbar.classList.remove('hidden');
   } catch (e) {
     console.error(e);
     showError(e.message || 'Ошибка загрузки');
@@ -291,26 +353,24 @@ async function selectItem(item) {
 async function doSearch() {
   const q = searchInput.value.trim();
   if (!q) return;
-
   showLoading(true);
   results.classList.add('hidden');
+  toolbar.classList.add('hidden');
   suggest.classList.add('hidden');
+  itemCard.classList.add('hidden');
 
   try {
-    const searchRes = await fetch(`/api/search?q=${encodeURIComponent(q)}`);
-    const searchData = await searchRes.json();
-    const items = searchData.results || [];
-
+    const res = await fetch(`/api/search?q=${encodeURIComponent(q)}`);
+    const data = await res.json();
+    const items = data.results || [];
     if (!items.length) {
       showError('Предмет не найден');
       return;
     }
-
     if (items.length === 1) {
       await selectItem(items[0]);
       return;
     }
-
     showLoading(false);
     showSuggest(items);
   } catch (e) {

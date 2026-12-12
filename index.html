@@ -15,12 +15,12 @@
     </header>
 
     <div class="search-box">
-      <input type="text" id="searchInput" placeholder="Название или id (кисель, аптечка...)" autocomplete="off" />
+      <input type="text" id="searchInput" placeholder="Название или id..." autocomplete="off" />
       <button id="searchBtn">Найти</button>
     </div>
 
     <div class="region-select">
-      <label>Регион:</label>
+      <label>Регион</label>
       <select id="regionSelect">
         <option value="RU">RU</option>
         <option value="EU">EU</option>
@@ -31,29 +31,35 @@
 
     <div id="suggest" class="suggest hidden"></div>
 
-    <div id="filters" class="filters hidden">
-      <div class="filter-row">
-        <label>Качество (qlt)</label>
-        <select id="filterQlt">
-          <option value="">Все</option>
-        </select>
+    <div id="itemCard" class="item-card hidden">
+      <div class="item-icon-wrap">
+        <img id="itemIcon" class="item-icon" alt="" />
+        <div id="itemIconFallback" class="item-icon-fallback">?</div>
       </div>
-      <div class="filter-row">
-        <label>Паттерн (ptn)</label>
-        <select id="filterPtn">
-          <option value="">Все</option>
-        </select>
+      <div class="item-meta">
+        <div class="item-name" id="itemName"></div>
+        <div class="item-sub">
+          <span class="item-id" id="itemId"></span>
+          <span class="dot">·</span>
+          <span class="item-cat" id="itemCat"></span>
+        </div>
+        <div class="item-rank" id="itemRank"></div>
       </div>
-      <div class="filter-row">
-        <label>Заточка / upgrade</label>
-        <select id="filterUpg">
-          <option value="">Все</option>
-        </select>
-      </div>
-      <p class="filter-hint" id="filterHint"></p>
     </div>
 
-    <div id="currentItem" class="current-item hidden"></div>
+    <div id="toolbar" class="toolbar hidden">
+      <label class="sort-label">Сортировка</label>
+      <select id="sortSelect">
+        <option value="price_asc">Цена ↑</option>
+        <option value="price_desc">Цена ↓</option>
+        <option value="unit_asc">За шт. ↑</option>
+        <option value="unit_desc">За шт. ↓</option>
+        <option value="amount_desc">Кол-во ↓</option>
+        <option value="amount_asc">Кол-во ↑</option>
+        <option value="end_asc">Скоро конец</option>
+        <option value="end_desc">Долго висят</option>
+      </select>
+    </div>
 
     <div id="results" class="results hidden">
       <div class="tabs">
@@ -70,7 +76,6 @@
                 <th>Кол-во</th>
                 <th>Цена</th>
                 <th>За шт.</th>
-                <th>Q/P/+</th>
                 <th>Конец</th>
               </tr>
             </thead>
@@ -88,7 +93,6 @@
                 <th>Кол-во</th>
                 <th>Цена</th>
                 <th>За шт.</th>
-                <th>Q/P/+</th>
                 <th>Время</th>
               </tr>
             </thead>
@@ -102,10 +106,9 @@
     <div id="error" class="error hidden"></div>
 
     <footer>
-      <small>Прототип • Официальный API STALZONE</small>
+      <small>Прототип • API STALZONE</small>
     </footer>
   </div>
-
   <script src="/static/app.js"></script>
 </body>
 </html>

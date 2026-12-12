@@ -182,6 +182,7 @@ async def search_items(q: str = Query(..., min_length=1), limit: int = Query(25,
                     "name": it["name"],
                     "category": it["category"],
                     "color": it["color"],
+                    "icon": it.get("icon") or "",
                 }
             )
             break
@@ -197,6 +198,7 @@ async def search_items(q: str = Query(..., min_length=1), limit: int = Query(25,
                     "name": it["name"],
                     "category": it["category"],
                     "color": it["color"],
+                    "icon": it.get("icon") or "",
                 }
             )
             if len(results) >= limit:
