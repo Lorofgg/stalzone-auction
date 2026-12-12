@@ -311,33 +311,38 @@ async def get_chart(
     return {"range": range, "points": points, "count": len(points)}
 
 
+
 @app.get("/api/deals")
 async def get_deals(
     region: str = Query("RU"),
-    limit: int = Query(12, ge=1, le=20),
+    limit: int = Query(10, ge=1, le=15),
 ):
-    """Простые выгодные лоты: мин. цена лота vs медиана истории (артефакты)."""
-    arts = [it for it in ITEM_INDEX if it.get("top") == "artefact"][:30]
-    deals = []
-    for it in arts:
+    """Быстрые скидки: параллельно 10 артефактов, 1 стр. лотов + 1 стр. истории."""
+    import asyncio
+
+    arts = [it for it in ITEM_INDEX if it.get("top") == "artefact"][:12]
+
+    async def one(it):
         try:
-            lots_data = await api_get(
-                f"/{region}/auction/{it['id']}/lots",
-                params={"limit": 20, "offset": 0, "sort": "buyout_price", "order": "asc"},
-            )
-            hist_data = await api_get(
-                f"/{region}/auction/{it['id']}/history",
-                params={"limit": 40, "offset": 0},
+            lots_data, hist_data = await asyncio.gather(
+                api_get(
+                    f"/{region}/auction/{it['id']}/lots",
+                    params={"limit": 15, "offset": 0, "sort": "buyout_price", "order": "asc"},
+                ),
+                api_get(
+                    f"/{region}/auction/{it['id']}/history",
+                    params={"limit": 30, "offset": 0},
+                ),
             )
         except Exception:
-            continue
+            return None
 
         lots = lots_data.get("lots") or []
         hist = hist_data.get("prices") or []
         if not lots or not hist:
-            continue
+            return None
 
-        def lot_price(l):
+        def lp(l):
             if l.get("buyoutPrice"):
                 return l["buyoutPrice"]
             if l.get("currentPrice"):
@@ -346,12 +351,12 @@ async def get_deals(
 
         units = []
         for l in lots:
-            p = lot_price(l)
+            p = lp(l)
             a = l.get("amount") or 1
             if p:
                 units.append(p / a)
         if not units:
-            continue
+            return None
         min_lot = min(units)
 
         hist_units = []
@@ -360,27 +365,28 @@ async def get_deals(
                 continue
             a = h.get("amount") or 1
             hist_units.append(h["price"] / a)
-        if not hist_units:
-            continue
+        if len(hist_units) < 3:
+            return None
         hist_units.sort()
         med = hist_units[len(hist_units) // 2]
         if med <= 0:
-            continue
+            return None
         discount = (med - min_lot) / med
-        if discount < 0.08:
-            continue
-        deals.append(
-            {
-                "item": pack_item(it),
-                "min_price": round(min_lot),
-                "median": round(med),
-                "discount": round(discount * 100, 1),
-                "lots": lots_data.get("total") or len(lots),
-            }
-        )
+        if discount < 0.05:
+            return None
+        return {
+            "item": pack_item(it),
+            "min_price": round(min_lot),
+            "median": round(med),
+            "discount": round(discount * 100, 1),
+            "lots": lots_data.get("total") or len(lots),
+        }
 
+    results = await asyncio.gather(*[one(it) for it in arts])
+    deals = [r for r in results if r]
     deals.sort(key=lambda d: d["discount"], reverse=True)
     return {"region": region, "deals": deals[:limit]}
+
 
 
 bot = None

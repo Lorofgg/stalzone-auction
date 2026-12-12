@@ -17,10 +17,13 @@ const RANK_CLASS = {
   DEFAULT: 'r-default', RANK_NEWBIE: 'r-newbie', RANK_STALKER: 'r-stalker',
   RANK_VETERAN: 'r-veteran', RANK_MASTER: 'r-master', RANK_LEGEND: 'r-legend', RANK_SEASON: 'r-season',
 };
-const QLT_SHORT = { 0: 'обыч', 1: 'необ', 2: 'особ', 3: 'редк', 4: 'искл', 5: 'лег' };
-const RANK_SHORT = {
-  DEFAULT: 'обыч', RANK_NEWBIE: 'нов', RANK_STALKER: 'стал', RANK_VETERAN: 'вет',
-  RANK_MASTER: 'маст', RANK_LEGEND: 'лег', RANK_SEASON: 'сез',
+const QLT_NAME = {
+  0: 'Обычный', 1: 'Необычный', 2: 'Особый', 3: 'Редкий', 4: 'Исключительный', 5: 'Легендарный',
+  '0': 'Обычный', '1': 'Необычный', '2': 'Особый', '3': 'Редкий', '4': 'Исключительный', '5': 'Легендарный',
+};
+const RANK_NAME = {
+  RANK_NEWBIE: 'Новичок', RANK_STALKER: 'Сталкер', RANK_VETERAN: 'Ветеран',
+  RANK_MASTER: 'Мастер', RANK_LEGEND: 'Легенда', RANK_SEASON: 'Сезон',
 };
 
 let currentItem = null;
@@ -51,9 +54,16 @@ $$('.app-tab').forEach(btn => {
     const v = btn.dataset.view;
     $('#viewHome').classList.toggle('hidden', v !== 'home');
     $('#viewMarket').classList.toggle('hidden', v !== 'market');
-    if (v === 'home') loadDeals();
+    // меню категорий только на Рынке
+    $('#menuBtn').classList.toggle('hidden', v === 'home');
+    if (v === 'home') {
+      closeMenu();
+      loadDeals();
+    }
   });
 });
+// старт на главной — меню скрыто
+$('#menuBtn').classList.add('hidden');
 
 /* ---- home deals ---- */
 async function loadDeals() {
@@ -255,10 +265,24 @@ function getPct(a) {
 
 function rarityShort(row) {
   const a = getAdd(row);
-  if (a.qlt != null && a.qlt !== '' && QLT_SHORT[a.qlt] != null) return QLT_SHORT[a.qlt];
+  // только реальные данные лота (qlt), не DEFAULT из базы
+  if (a.qlt != null && a.qlt !== '' && QLT_NAME[a.qlt] != null) {
+    return { key: String(a.qlt), label: QLT_NAME[a.qlt] };
+  }
+  const q = String(a.quality || a.rarity || '').toLowerCase();
+  if (q) {
+    for (const [k, label] of Object.entries(QLT_NAME)) {
+      if (q.includes(String(label).toLowerCase()) || q.includes(String(k))) {
+        return { key: String(k), label };
+      }
+    }
+  }
+  // ранг предмета из базы — только если не DEFAULT
   const rank = currentItem?.color || '';
-  if (RANK_SHORT[rank]) return RANK_SHORT[rank];
-  return '';
+  if (rank && rank !== 'DEFAULT' && RANK_NAME[rank]) {
+    return { key: rank, label: RANK_NAME[rank] };
+  }
+  return null;
 }
 
 /** Фильтр: «Любая» = все; конкретное значение = только лоты С этим полем */
@@ -266,7 +290,7 @@ function matchLotFilters(row) {
   const a = getAdd(row);
   if (fRarity.value) {
     const r = rarityShort(row);
-    if (!r || r !== fRarity.value) return false;
+    if (!r || r.key !== fRarity.value && r.label !== fRarity.value) return false;
   }
   if (fUpg.value !== '') {
     const u = getUpg(a);
@@ -302,13 +326,21 @@ function nameCell(row) {
   const rank = currentItem?.color || '';
   const rankCls = RANK_CLASS[rank] || 'r-default';
   const bits = [];
-  if (rar) bits.push(rar);
+  if (rar) bits.push(rar.label);
   const upg = getUpg(a);
   if (upg != null && upg !== '') bits.push('+' + upg);
   const pct = getPct(a);
   if (pct != null && !Number.isNaN(pct)) bits.push(pct + '%');
   const sub = bits.length ? bits.join(' · ') : '';
-  const rarCls = rar === 'лег' ? 'r-legend' : rar === 'маст' ? 'r-master' : rar === 'вет' ? 'r-veteran' : rar === 'стал' ? 'r-stalker' : rar === 'нов' ? 'r-newbie' : rankCls;
+  let rarCls = rankCls;
+  if (rar) {
+    const map = {
+      '5': 'r-legend', '4': 'r-master', '3': 'r-veteran', '2': 'r-stalker', '1': 'r-newbie',
+      RANK_LEGEND: 'r-legend', RANK_MASTER: 'r-master', RANK_VETERAN: 'r-veteran',
+      RANK_STALKER: 'r-stalker', RANK_NEWBIE: 'r-newbie',
+    };
+    rarCls = map[rar.key] || rankCls;
+  }
   return `<div class="name-cell"><span class="item-title ${rarCls}">${escapeHtml(name)}</span>${sub ? `<span class="item-subline">${escapeHtml(sub)}</span>` : ''}</div>`;
 }
 
@@ -347,7 +379,47 @@ function sortHistory(list) {
   return arr;
 }
 
+
+function rebuildLotFilters() {
+  const all = [...rawLots, ...rawHistory];
+  const rarSet = new Map();
+  const upgSet = new Set();
+  let hasPct = false;
+  all.forEach(row => {
+    const r = rarityShort(row);
+    if (r) rarSet.set(r.key, r.label);
+    const u = getUpg(getAdd(row));
+    if (u != null && u !== '') upgSet.add(String(u));
+    if (getPct(getAdd(row)) != null) hasPct = true;
+  });
+
+  const curR = fRarity.value;
+  fRarity.innerHTML = '<option value="">Любая</option>';
+  [...rarSet.entries()].sort((a,b)=>String(a[0]).localeCompare(String(b[0]))).forEach(([k, label]) => {
+    const o = document.createElement('option');
+    o.value = k; o.textContent = label;
+    fRarity.appendChild(o);
+  });
+  if ([...fRarity.options].some(o => o.value === curR)) fRarity.value = curR;
+
+  const curU = fUpg.value;
+  fUpg.innerHTML = '<option value="">Любая</option>';
+  [...upgSet].sort((a,b)=>Number(a)-Number(b)).forEach(u => {
+    const o = document.createElement('option');
+    o.value = u; o.textContent = '+' + u;
+    fUpg.appendChild(o);
+  });
+  if ([...fUpg.options].some(o => o.value === curU)) fUpg.value = curU;
+
+  // спрятать блоки без данных
+  fRarity.closest('.f-label').style.display = rarSet.size ? '' : 'none';
+  fUpg.closest('.f-label').style.display = upgSet.size ? '' : 'none';
+  const pctRow = fPctFrom.closest('.f-row');
+  if (pctRow) pctRow.style.display = hasPct ? '' : 'none';
+}
+
 function renderLots() {
+  rebuildLotFilters();
   const lots = sortLots(rawLots.filter(matchLotFilters));
   const showUnit = lots.some(l => (l.amount || 1) > 1);
   $('#lotsUnitHead').classList.toggle('hidden', !showUnit);
@@ -487,6 +559,7 @@ async function loadChart(itemId) {
     const d = await r.json();
     const pts = d.points || [];
     if (pts.length < 2) {
+      empty.textContent = chartRange === 'day' ? 'Мало продаж за день — открой Неделю' : 'Мало продаж за период';
       empty.classList.remove('hidden');
       const ctx = canvas.getContext('2d');
       ctx.clearRect(0, 0, canvas.width, canvas.height);
