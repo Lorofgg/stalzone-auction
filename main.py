@@ -58,6 +58,24 @@ LISTING_URL = os.getenv(
 # name_lower -> list of {id, name, category, color}
 ITEM_INDEX: list[dict] = []
 
+CATEGORY_META = [
+    {"id": "artefact", "name": "Артефакты", "icon": "◆"},
+    {"id": "weapon", "name": "Оружие", "icon": "⚔"},
+    {"id": "armor", "name": "Броня", "icon": "◼"},
+    {"id": "attachment", "name": "Обвесы", "icon": "✚"},
+    {"id": "bullet", "name": "Патроны", "icon": "•"},
+    {"id": "grenade", "name": "Гранаты", "icon": "◎"},
+    {"id": "supply", "name": "Снаряжение", "icon": "◇"},
+    {"id": "medicine", "name": "Медицина", "icon": "+"},
+    {"id": "containers", "name": "Контейнеры", "icon": "▣"},
+    {"id": "backpacks", "name": "Рюкзаки", "icon": "▢"},
+    {"id": "device", "name": "Устройства", "icon": "⚡"},
+    {"id": "other", "name": "Прочее", "icon": "…"},
+    {"id": "misc", "name": "Разное", "icon": "·"},
+]
+
+
+
 app = FastAPI(title="STALZONE Auction Mini App")
 
 app.add_middleware(
@@ -94,13 +112,18 @@ async def load_item_index() -> None:
             name_ru = lines.get("ru") or lines.get("en") or item_id
             # category from path: /items/artefact/biochemical/zyv9.json
             parts = [p for p in path.strip("/").split("/") if p]
-            category = "/".join(parts[1:-1]) if len(parts) > 2 else ""
+            # items/weapon/pistol/id.json -> top=weapon, category=weapon/pistol
+            if parts and parts[0] == "items":
+                parts = parts[1:]
+            top = parts[0] if parts else ""
+            category = "/".join(parts[:-1]) if len(parts) > 1 else top
             items.append(
                 {
                     "id": item_id,
                     "name": name_ru,
                     "name_l": name_ru.lower(),
                     "category": category,
+                    "top": top,
                     "color": it.get("color") or "",
                     "icon": it.get("icon") or "",
                 }
@@ -143,7 +166,7 @@ async def status():
 async def get_lots(
     region: str,
     item_id: str,
-    limit: int = Query(50, ge=1, le=200),
+    limit: int = Query(100, ge=1, le=200),
     offset: int = Query(0, ge=0),
     sort: str = Query("buyout_price"),
     order: str = Query("asc"),
@@ -158,7 +181,7 @@ async def get_lots(
 async def get_history(
     region: str,
     item_id: str,
-    limit: int = Query(50, ge=1, le=200),
+    limit: int = Query(100, ge=1, le=200),
     offset: int = Query(0, ge=0),
 ):
     return await api_get(
@@ -167,14 +190,41 @@ async def get_history(
     )
 
 
+
+
+@app.get("/api/categories")
+async def list_categories():
+    counts = {}
+    for it in ITEM_INDEX:
+        top = it.get("top") or "other"
+        counts[top] = counts.get(top, 0) + 1
+    out = []
+    for meta in CATEGORY_META:
+        c = counts.get(meta["id"], 0)
+        if c:
+            out.append({**meta, "count": c})
+    # any unknown tops
+    known = {m["id"] for m in CATEGORY_META}
+    for top, c in sorted(counts.items()):
+        if top not in known and c:
+            out.append({"id": top, "name": top, "icon": "·", "count": c})
+    return {"categories": out}
+
+
 @app.get("/api/search")
-async def search_items(q: str = Query(..., min_length=1), limit: int = Query(25, ge=1, le=50)):
-    q_raw = q.strip()
+async def search_items(q: str = Query(..., min_length=1), limit: int = Query(100, ge=1, le=200)):
+    q_raw = (q or "").strip()
     q_lower = q_raw.lower()
+    cat = (category or "").strip().lower()
     results = []
 
+    pool = ITEM_INDEX
+    if cat:
+        pool = [it for it in ITEM_INDEX if (it.get("top") or "").lower() == cat]
+
+
     # точное совпадение id
-    for it in ITEM_INDEX:
+    for it in pool:
         if it["id"].lower() == q_lower:
             results.append(
                 {
@@ -187,8 +237,22 @@ async def search_items(q: str = Query(..., min_length=1), limit: int = Query(25,
             )
             break
 
+    # если пустой q и есть category — просто список категории
+    if not q_lower and cat:
+        for it in pool[:limit]:
+            results.append(
+                {
+                    "id": it["id"],
+                    "name": it["name"],
+                    "category": it["category"],
+                    "color": it["color"],
+                    "icon": it.get("icon") or "",
+                }
+            )
+        return {"query": q, "category": cat, "count": len(results), "results": results}
+
     # поиск по названию
-    for it in ITEM_INDEX:
+    for it in pool:
         if q_lower in it["name_l"]:
             if any(r["id"] == it["id"] for r in results):
                 continue

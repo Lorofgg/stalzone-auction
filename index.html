@@ -10,9 +10,34 @@
 <body>
   <div class="app">
     <header>
+      <button type="button" id="menuBtn" class="menu-btn" aria-label="Категории" title="Категории">
+        <!-- иконка: три слота аукциона / категории -->
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <rect x="3" y="4" width="7" height="7" rx="1.5" stroke="currentColor" stroke-width="1.8"/>
+          <rect x="14" y="4" width="7" height="7" rx="1.5" stroke="currentColor" stroke-width="1.8"/>
+          <rect x="3" y="13" width="7" height="7" rx="1.5" stroke="currentColor" stroke-width="1.8"/>
+          <rect x="14" y="13" width="7" height="7" rx="1.5" stroke="currentColor" stroke-width="1.8"/>
+        </svg>
+      </button>
       <h1>STALZONE <span>Аукцион</span></h1>
       <div class="mode-badge" id="modeBadge">...</div>
     </header>
+
+    <div id="sideMenu" class="side-menu hidden" aria-hidden="true">
+      <div class="side-backdrop" id="sideBackdrop"></div>
+      <nav class="side-panel">
+        <div class="side-head">
+          <strong>Категории</strong>
+          <button type="button" id="sideClose" class="side-close">✕</button>
+        </div>
+        <button type="button" class="side-item active" data-category="">
+          <span class="side-ico">☰</span>
+          <span class="side-name">Все предметы</span>
+          <span class="side-count" id="catAllCount"></span>
+        </button>
+        <div id="catList"></div>
+      </nav>
+    </div>
 
     <div class="search-box">
       <input type="text" id="searchInput" placeholder="Название или id..." autocomplete="off" />
@@ -27,6 +52,7 @@
         <option value="NA">NA</option>
         <option value="SEA">SEA</option>
       </select>
+      <span class="active-cat" id="activeCatLabel"></span>
     </div>
 
     <div id="suggest" class="suggest hidden"></div>
@@ -66,6 +92,11 @@
             <tbody id="lotsBody"></tbody>
           </table>
         </div>
+        <div class="pager" id="lotsPager">
+          <button type="button" id="lotsPrev" class="pager-btn">←</button>
+          <span class="pager-info" id="lotsPageInfo">1</span>
+          <button type="button" id="lotsNext" class="pager-btn">→</button>
+        </div>
       </div>
 
       <div id="historyPanel" class="panel hidden">
@@ -82,6 +113,11 @@
             </thead>
             <tbody id="historyBody"></tbody>
           </table>
+        </div>
+        <div class="pager" id="histPager">
+          <button type="button" id="histPrev" class="pager-btn">←</button>
+          <span class="pager-info" id="histPageInfo">1</span>
+          <button type="button" id="histNext" class="pager-btn">→</button>
         </div>
       </div>
     </div>
