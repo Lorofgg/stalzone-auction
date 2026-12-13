@@ -475,3 +475,67 @@ body.suggest-open .filters-panel {
   font-size: 0.85rem;
   color: var(--muted);
 }
+
+/* кнопки — тёмная тема, не белые системные */
+button, .btn-ghost, .btn-primary, .filters-reset, .range-btn {
+  -webkit-appearance: none;
+  appearance: none;
+  font-family: inherit;
+}
+.btn-ghost, #refreshDeals, .fav-btn {
+  background: var(--card) !important;
+  color: var(--text) !important;
+  border: 1px solid var(--border) !important;
+  border-radius: 10px;
+  padding: 8px 12px;
+  font-weight: 600;
+}
+.btn-primary, #homeSearchBtn, #searchBtn {
+  background: var(--accent) !important;
+  color: #fff !important;
+  border: none !important;
+  border-radius: 10px;
+  padding: 10px 14px;
+  font-weight: 700;
+}
+.filters-reset {
+  width: 100%;
+  background: var(--bg) !important;
+  color: var(--muted) !important;
+  border: 1px solid var(--border) !important;
+  border-radius: 10px;
+  padding: 10px;
+}
+.range-btn {
+  background: var(--card) !important;
+  color: var(--muted) !important;
+  border: 1px solid var(--border) !important;
+  border-radius: 10px;
+  padding: 8px 12px;
+}
+.range-btn.active {
+  background: rgba(108,140,255,0.15) !important;
+  color: var(--accent) !important;
+  border-color: var(--accent) !important;
+}
+.app-tab {
+  background: transparent !important;
+  color: var(--muted) !important;
+  border: none !important;
+}
+.app-tab.active {
+  color: var(--text) !important;
+  background: var(--card) !important;
+  border-radius: 10px;
+}
+.deal-card {
+  background: var(--card) !important;
+  color: var(--text) !important;
+  border: 1px solid var(--border) !important;
+  text-align: left;
+}
+.home-loading {
+  color: var(--muted);
+  font-size: 0.85rem;
+  padding: 8px 0;
+}

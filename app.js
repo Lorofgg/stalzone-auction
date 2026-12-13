@@ -144,7 +144,7 @@ function renderDealsFiltered() {
   if (!list) return;
   list.classList.add('deals-h');
   list.innerHTML = '';
-  const min = Number($('#dealMinPct')?.value || 5);
+  const min = Number($('#dealMinPct')?.value || 3);
   const filtered = _allDeals.filter(d => (d.discount || 0) >= min);
   if (!filtered.length) {
     list.innerHTML = '<p class="home-hint">Нет лотов от ' + min + '% — подвинь ползунок.</p>';

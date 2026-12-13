@@ -209,6 +209,15 @@ def pack_item(it: dict) -> dict:
     }
 
 
+def lot_unit_price(l: dict):
+    """buyout часто 0 — тогда берём start/current."""
+    for k in ("buyoutPrice", "currentPrice", "startPrice"):
+        v = l.get(k)
+        if isinstance(v, (int, float)) and v > 0:
+            return v / (l.get("amount") or 1)
+    return None
+
+
 @app.get("/api/status")
 async def status():
     return {
@@ -376,103 +385,120 @@ async def get_chart(
 
 
 
-# простой кэш выгодных лотов (45 сек)
+
+# ---------- deals / feed (быстро, очередь, без buyout=0) ----------
 _DEALS_CACHE: dict = {"ts": 0, "data": None, "region": ""}
+_FEED_CACHE: dict = {"ts": 0, "region": "", "ending": [], "newest": [], "stacks": [], "liquid": []}
+
+
+def _pick_sample(max_n: int = 14) -> list:
+    """Популярные категории, равномерная выборка."""
+    sample = []
+    for cat, n in (
+        ("artefact", 6),
+        ("weapon", 3),
+        ("armor", 2),
+        ("attachment", 2),
+        ("containers", 1),
+    ):
+        pool = [it for it in ITEM_INDEX if it.get("top") == cat]
+        if not pool:
+            continue
+        step = max(1, len(pool) // n)
+        sample.extend(pool[i * step] for i in range(min(n, len(pool))))
+    # fallback: первые из индекса
+    if len(sample) < 8:
+        sample = ITEM_INDEX[:14]
+    return sample[:max_n]
+
+
+async def _fetch_lots_hist(region: str, it: dict):
+    import asyncio
+    try:
+        lots_data, hist_data = await asyncio.wait_for(
+            asyncio.gather(
+                api_get(
+                    f"/{region}/auction/{it['id']}/lots",
+                    params={"limit": 15, "offset": 0, "sort": "buyout_price", "order": "asc"},
+                ),
+                api_get(
+                    f"/{region}/auction/{it['id']}/history",
+                    params={"limit": 30, "offset": 0},
+                ),
+            ),
+            timeout=12.0,
+        )
+        return it, lots_data, hist_data
+    except Exception:
+        return it, None, None
+
 
 @app.get("/api/deals")
 async def get_deals(
     region: str = Query("RU"),
     limit: int = Query(20, ge=1, le=30),
 ):
-    """Выгодные лоты: арты + оружие/броня/обвесы, кэш 45с."""
     import asyncio, time
 
     now = time.time()
     if (
-        _DEALS_CACHE["data"]
+        _DEALS_CACHE["data"] is not None
+        and _FEED_CACHE.get("region") == region
+        and now - _DEALS_CACHE["ts"] < 40
         and _DEALS_CACHE.get("region") == region
-        and now - _DEALS_CACHE["ts"] < 45
     ):
-        data = _DEALS_CACHE["data"]
-        return {"region": region, "deals": data[:limit], "fee": 0.05, "cached": True}
+        return {"region": region, "deals": (_DEALS_CACHE["data"] or [])[:limit], "fee": 0.05, "cached": True}
 
     FEE = 0.05
-    sample = []
-    for cat, n in (("artefact", 10), ("weapon", 5), ("armor", 4), ("attachment", 3), ("containers", 2)):
-        pool = [it for it in ITEM_INDEX if it.get("top") == cat]
-        if not pool:
-            continue
-        step = max(1, len(pool) // n)
-        sample.extend(pool[i * step] for i in range(min(n, len(pool))))
-
-    async def one(it):
-        try:
-            lots_data, hist_data = await asyncio.wait_for(
-                asyncio.gather(
-                    api_get(
-                        f"/{region}/auction/{it['id']}/lots",
-                        params={"limit": 10, "offset": 0, "sort": "buyout_price", "order": "asc"},
-                    ),
-                    api_get(
-                        f"/{region}/auction/{it['id']}/history",
-                        params={"limit": 25, "offset": 0},
-                    ),
-                ),
-                timeout=7.0,
+    sample = _pick_sample(12)
+    deals = []
+    # очередь по 3 — меньше таймаутов API
+    for i in range(0, len(sample), 3):
+        chunk = sample[i : i + 3]
+        results = await asyncio.gather(*[_fetch_lots_hist(region, it) for it in chunk])
+        for it, lots_data, hist_data in results:
+            if not lots_data or not hist_data:
+                continue
+            lots = lots_data.get("lots") or []
+            hist = hist_data.get("prices") or []
+            units = [lot_unit_price(l) for l in lots]
+            units = [u for u in units if u]
+            if not units:
+                continue
+            min_lot = min(units)
+            hist_units = sorted(
+                (h["price"] / (h.get("amount") or 1))
+                for h in hist
+                if h.get("price") and h["price"] > 0
             )
-        except Exception:
-            return None
-
-        lots = lots_data.get("lots") or []
-        hist = hist_data.get("prices") or []
-        if not lots or len(hist) < 2:
-            return None
-
-        def lp(l):
-            for k in ("buyoutPrice", "currentPrice", "startPrice"):
-                if l.get(k):
-                    return l[k]
-            return None
-
-        units = [lp(l) / (l.get("amount") or 1) for l in lots if lp(l)]
-        if not units:
-            return None
-        min_lot = min(units)
-
-        hist_units = sorted(
-            h["price"] / (h.get("amount") or 1)
-            for h in hist
-            if h.get("price") and h["price"] > 0
-        )
-        if len(hist_units) < 2:
-            return None
-        lo = max(0, len(hist_units) // 10)
-        hi = max(lo + 1, len(hist_units) - lo)
-        core = hist_units[lo:hi] or hist_units
-        med = core[len(core) // 2]
-        if med <= 0 or min_lot >= med * 0.98:
-            return None
-
-        sell_net = med * (1 - FEE)
-        profit = sell_net - min_lot
-        if profit < 500:
-            return None
-        pct = profit / min_lot * 100
-        if pct < 3 or pct > 70:
-            return None
-
-        return {
-            "item": pack_item(it),
-            "min_price": round(min_lot),
-            "median": round(med),
-            "profit": round(profit),
-            "discount": round(pct, 1),
-            "lots": lots_data.get("total") or len(lots),
-            "sold_day": round(len(hist_units) / 2.0, 1),
-        }
-
-    results = await asyncio.gather(*[one(it) for it in sample])
-    deals = [r for r in results if r]
+            if len(hist_units) < 2:
+                continue
+            lo = max(0, len(hist_units) // 10)
+            hi = max(lo + 1, len(hist_units) - lo)
+            core = hist_units[lo:hi] or hist_units
+            med = core[len(core) // 2]
+            if med <= 0:
+                continue
+            # показываем даже небольшую скидку / или просто дешёвые к медиане
+            sell_net = med * (1 - FEE)
+            profit = sell_net - min_lot
+            pct = (profit / min_lot * 100) if min_lot else 0
+            if min_lot >= med:
+                # не «выгода», но можно показать как 0 — пропускаем
+                continue
+            if pct < 2:
+                continue
+            deals.append(
+                {
+                    "item": pack_item(it),
+                    "min_price": round(min_lot),
+                    "median": round(med),
+                    "profit": round(max(profit, 0)),
+                    "discount": round(pct, 1),
+                    "lots": lots_data.get("total") or len(lots),
+                    "sold_day": round(len(hist_units) / 2.0, 1),
+                }
+            )
     deals.sort(key=lambda d: d["discount"], reverse=True)
     _DEALS_CACHE["ts"] = time.time()
     _DEALS_CACHE["data"] = deals
@@ -480,55 +506,16 @@ async def get_deals(
     return {"region": region, "deals": deals[:limit], "fee": FEE, "cached": False}
 
 
-
-
-# --- feed cache ---
-_FEED_CACHE: dict = {"ts": 0, "region": "", "ending": [], "newest": [], "stacks": [], "liquid": []}
-
-async def _sample_lots(region: str, max_items: int = 18):
-    """Параллельно тянем лоты по выборке предметов."""
-    import asyncio
-    sample = []
-    for cat, n in (("artefact", 8), ("weapon", 4), ("armor", 3), ("attachment", 2), ("containers", 2)):
-        pool = [it for it in ITEM_INDEX if it.get("top") == cat]
-        if not pool:
-            continue
-        step = max(1, len(pool) // n)
-        sample.extend(pool[i * step] for i in range(min(n, len(pool))))
-    sample = sample[:max_items]
-
-    async def one(it):
-        try:
-            data = await asyncio.wait_for(
-                api_get(
-                    f"/{region}/auction/{it['id']}/lots",
-                    params={"limit": 12, "offset": 0, "sort": "buyout_price", "order": "asc"},
-                ),
-                timeout=6.0,
-            )
-            return it, data.get("lots") or [], data.get("total") or 0
-        except Exception:
-            return it, [], 0
-
-    return await asyncio.gather(*[one(it) for it in sample])
-
-
-def _lot_price(l):
-    for k in ("buyoutPrice", "currentPrice", "startPrice"):
-        if l.get(k):
-            return l[k]
-    return None
-
-
 @app.get("/api/feed")
 async def market_feed(region: str = Query("RU")):
-    """Скоро конец / свежие / стаки / ликвидность — одним ответом + кэш 50с."""
-    import time
+    import asyncio, time
+    from datetime import datetime, timezone
+
     now = time.time()
     if (
         _FEED_CACHE["ending"]
         and _FEED_CACHE.get("region") == region
-        and now - _FEED_CACHE["ts"] < 50
+        and now - _FEED_CACHE["ts"] < 40
     ):
         return {
             "region": region,
@@ -540,61 +527,78 @@ async def market_feed(region: str = Query("RU")):
             "items_total": len(ITEM_INDEX),
         }
 
-    rows = await _sample_lots(region, 16)
-    ending, newest, stacks = [], [], []
-    for it, lots, total in rows:
-        packed = pack_item(it)
-        for l in lots:
-            p = _lot_price(l)
-            if not p or p <= 0:
-                continue
-            amount = l.get("amount") or 1
-            unit = p / amount
-            row = {
-                "item": packed,
-                "price": round(p),
-                "unit": round(unit),
-                "amount": amount,
-                "endTime": l.get("endTime"),
-                "startTime": l.get("startTime"),
-                "total_lots": total,
-            }
-            ending.append(row)
-            newest.append(row)
-            if amount > 1:
-                stacks.append(row)
-
-    from datetime import datetime, timezone
+    sample = _pick_sample(12)
+    ending, newest, stacks, liquid = [], [], [], []
 
     def parse_t(s):
         if not s:
-            return 0
+            return 0.0
         try:
             return datetime.fromisoformat(str(s).replace("Z", "+00:00")).timestamp()
         except Exception:
-            return 0
+            return 0.0
 
     now_ts = datetime.now(timezone.utc).timestamp()
+
+    for i in range(0, len(sample), 3):
+        chunk = sample[i : i + 3]
+
+        async def only_lots(it):
+            try:
+                data = await asyncio.wait_for(
+                    api_get(
+                        f"/{region}/auction/{it['id']}/lots",
+                        params={"limit": 12, "offset": 0, "sort": "buyout_price", "order": "asc"},
+                    ),
+                    timeout=12.0,
+                )
+                return it, data
+            except Exception:
+                return it, None
+
+        results = await asyncio.gather(*[only_lots(it) for it in chunk])
+        for it, data in results:
+            if not data:
+                continue
+            lots = data.get("lots") or []
+            total = data.get("total") or len(lots)
+            packed = pack_item(it)
+            if total >= 3:
+                liquid.append({"item": packed, "lots": total})
+            for l in lots:
+                unit = lot_unit_price(l)
+                if not unit:
+                    continue
+                amount = l.get("amount") or 1
+                price = unit * amount
+                row = {
+                    "item": packed,
+                    "price": round(price),
+                    "unit": round(unit),
+                    "amount": amount,
+                    "endTime": l.get("endTime"),
+                    "startTime": l.get("startTime"),
+                    "total_lots": total,
+                }
+                ending.append(row)
+                newest.append(row)
+                if amount > 1:
+                    stacks.append(row)
+
     ending = [r for r in ending if parse_t(r.get("endTime")) > now_ts]
     ending.sort(key=lambda r: parse_t(r.get("endTime")))
     newest.sort(key=lambda r: parse_t(r.get("startTime")), reverse=True)
     stacks.sort(key=lambda r: r["unit"])
-
-    # ликвидность: предметы с наибольшим total lots в выборке
-    liquid = []
-    for it, lots, total in rows:
-        if total >= 5:
-            liquid.append({"item": pack_item(it), "lots": total})
     liquid.sort(key=lambda x: x["lots"], reverse=True)
 
     _FEED_CACHE.update(
         {
             "ts": time.time(),
             "region": region,
-            "ending": ending[:20],
-            "newest": newest[:20],
-            "stacks": stacks[:15],
-            "liquid": liquid[:12],
+            "ending": ending[:25],
+            "newest": newest[:25],
+            "stacks": stacks[:20],
+            "liquid": liquid[:15],
         }
     )
     return {
@@ -609,12 +613,11 @@ async def market_feed(region: str = Query("RU")):
 
 
 # --- Telegram alerts ---
-_ALERT_SUBS: dict = {}  # chat_id -> {"min_pct": float, "on": bool}
+_ALERT_SUBS: dict = {}
 
 
 @app.post("/api/alerts/register")
 async def alerts_register(payload: dict):
-    """Регистрация chat_id из Mini App (Telegram.WebApp.initDataUnsafe.user)."""
     chat_id = payload.get("chat_id")
     if not chat_id:
         raise HTTPException(400, "chat_id required")
@@ -636,38 +639,33 @@ async def _notify_deals_loop():
     import asyncio
     while True:
         try:
-            await asyncio.sleep(90)
+            await asyncio.sleep(120)
             if not bot or not _ALERT_SUBS:
                 continue
-            # reuse deals cache or refresh
-            for region in ("RU",):
-                try:
-                    deals_resp = await get_deals(region=region, limit=15)
-                except Exception:
+            try:
+                deals_resp = await get_deals(region="RU", limit=15)
+            except Exception:
+                continue
+            deals = deals_resp.get("deals") or []
+            for chat_id, sub in list(_ALERT_SUBS.items()):
+                if not sub.get("on"):
                     continue
-                deals = deals_resp.get("deals") or []
-                for chat_id, sub in list(_ALERT_SUBS.items()):
-                    if not sub.get("on"):
-                        continue
-                    min_pct = sub.get("min_pct") or 10
-                    hits = [d for d in deals if d.get("discount", 0) >= min_pct][:5]
-                    if not hits:
-                        continue
-                    lines = ["<b>Выгодные лоты</b> (≥{:.0f}%)".format(min_pct)]
-                    for d in hits:
-                        name = (d.get("item") or {}).get("name") or "?"
-                        lines.append(
-                            "• {name}: лот {lot} · +{pct}% (+{profit})".format(
-                                name=name,
-                                lot=d.get("min_price"),
-                                pct=d.get("discount"),
-                                profit=d.get("profit"),
-                            )
+                min_pct = sub.get("min_pct") or 10
+                hits = [d for d in deals if d.get("discount", 0) >= min_pct][:5]
+                if not hits:
+                    continue
+                lines = ["<b>Выгодные лоты</b> (≥{:.0f}%)".format(min_pct)]
+                for d in hits:
+                    name = (d.get("item") or {}).get("name") or "?"
+                    lines.append(
+                        "• {name}: лот {lot} · +{pct}%".format(
+                            name=name, lot=d.get("min_price"), pct=d.get("discount")
                         )
-                    try:
-                        await bot.send_message(chat_id, "\n".join(lines))
-                    except Exception as e:
-                        print("notify error", chat_id, e)
+                    )
+                try:
+                    await bot.send_message(chat_id, "\n".join(lines))
+                except Exception as e:
+                    print("notify error", chat_id, e)
         except Exception as e:
             print("notify loop", e)
 
