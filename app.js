@@ -75,7 +75,7 @@ async function loadDeals() {
   err.classList.add('hidden');
   try {
     const region = regionSelect?.value || 'RU';
-    const r = await fetch(`/api/deals?region=${region}&limit=12`);
+    const r = await fetch(`/api/deals?region=${region}&limit=25`);
     if (!r.ok) throw new Error('Не удалось загрузить');
     const d = await r.json();
     load.classList.add('hidden');
@@ -256,6 +256,8 @@ function getAdd(row) {
   return row && typeof row.additional === 'object' && row.additional ? row.additional : {};
 }
 function getUpg(a) {
+  // В API STALZONE заточка = additional.ptn (0..15)
+  if (a.ptn != null && a.ptn !== '') return a.ptn;
   return a.upgrade ?? a.enhancement ?? a.level ?? a.upg ?? null;
 }
 function getPct(a) {

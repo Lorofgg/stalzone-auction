@@ -187,8 +187,13 @@ async def api_get(path: str, params: dict = None) -> Any:
     else:
         headers["Authorization"] = f"Bearer {DEMO_JWT}"
 
+    p = dict(params or {})
+    # Без additional=true API почти всегда отдаёт additional: {}
+    if "auction" in path and "additional" not in p:
+        p["additional"] = "true"
+
     async with httpx.AsyncClient(timeout=25.0) as client:
-        r = await client.get(url, params=params or {}, headers=headers)
+        r = await client.get(url, params=p, headers=headers)
         if r.status_code != 200:
             raise HTTPException(status_code=r.status_code, detail=r.text[:400])
         return r.json()
@@ -217,18 +222,24 @@ async def status():
 
 @app.get("/api/categories")
 async def list_categories():
+    # Бартер/ресурсы не показываем в меню — мусор для перекупа
+    HIDDEN = {"resources"}
     counts: dict[str, int] = {}
     for it in ITEM_INDEX:
         top = it.get("top") or "other"
+        if top in HIDDEN:
+            continue
         counts[top] = counts.get(top, 0) + 1
     out = []
     for meta in CATEGORY_META:
+        if meta["id"] in HIDDEN:
+            continue
         c = counts.get(meta["id"], 0)
         if c:
             out.append({**meta, "count": c})
     known = {m["id"] for m in CATEGORY_META}
     for top, c in sorted(counts.items()):
-        if top not in known and c:
+        if top not in known and top not in HIDDEN and c:
             out.append({"id": top, "name": top, "icon": "·", "count": c})
     return {"categories": out}
 
@@ -247,6 +258,9 @@ async def search_items(
     pool = ITEM_INDEX
     if cat:
         pool = [it for it in ITEM_INDEX if (it.get("top") or "").lower() == cat]
+    else:
+        # по умолчанию без бартера/ресурсов
+        pool = [it for it in ITEM_INDEX if (it.get("top") or "") != "resources"]
 
     if not q_lower:
         slice_ = pool[offset : offset + limit]
@@ -363,7 +377,7 @@ async def get_chart(
 @app.get("/api/deals")
 async def get_deals(
     region: str = Query("RU"),
-    limit: int = Query(15, ge=1, le=25),
+    limit: int = Query(25, ge=1, le=40),
 ):
     """Выгодные лоты: прибыль после 5% сбора, без выбросов."""
     import asyncio
@@ -372,8 +386,8 @@ async def get_deals(
     want = ("weapon", "armor", "attachment", "containers", "artefact")
     picked = []
     for cat in want:
-        picked.extend([it for it in ITEM_INDEX if it.get("top") == cat][:6])
-    sample = picked[:20]
+        picked.extend([it for it in ITEM_INDEX if it.get("top") == cat][:12])
+    sample = picked[:40]
 
     async def one(it):
         try:
