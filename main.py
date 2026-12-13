@@ -57,16 +57,15 @@ LISTING_URL = os.getenv(
 
 # Порядок и названия как в игровом аукционе (упрощённо)
 CATEGORY_META = [
+    {"id": "artefact", "name": "Артефакты", "icon": "◆"},
     {"id": "weapon", "name": "Оружие", "icon": "⚔"},
     {"id": "armor", "name": "Броня", "icon": "◼"},
-    {"id": "artefact", "name": "Артефакты", "icon": "◆"},
-    {"id": "attachment", "name": "Модули", "icon": "✚"},
+    {"id": "attachment", "name": "Обвесы", "icon": "✚"},
+    {"id": "containers", "name": "Контейнеры и рюкзаки", "icon": "▣"},
     {"id": "bullet", "name": "Патроны", "icon": "•"},
-    {"id": "grenade", "name": "Гранаты", "icon": "◎"},
-    {"id": "containers", "name": "Контейнеры", "icon": "▣"},
-    {"id": "backpacks", "name": "Рюкзаки", "icon": "▢"},
-    {"id": "supply", "name": "Снаряжение", "icon": "◇"},
-    {"id": "medicine", "name": "Медицина", "icon": "+"},
+    {"id": "consumable", "name": "Расходники", "icon": "◇"},
+    {"id": "resources", "name": "Ресурсы", "icon": "⬡"},
+    {"id": "skins", "name": "Облики", "icon": "◐"},
     {"id": "device", "name": "Устройства", "icon": "⚡"},
     {"id": "other", "name": "Прочее", "icon": "…"},
 ]
@@ -110,11 +109,48 @@ async def load_item_index() -> None:
             parts = [p for p in path.strip("/").split("/") if p]
             if parts and parts[0] == "items":
                 parts = parts[1:]
-            top = parts[0] if parts else "other"
-            # misc → other
-            if top in ("misc", "weapon_modules"):
-                top = "other" if top == "misc" else "attachment"
-            category = "/".join(parts[:-1]) if len(parts) > 1 else top
+            raw_top = parts[0] if parts else "other"
+            category = "/".join(parts[:-1]) if len(parts) > 1 else raw_top
+            path_l = path.lower()
+            name_l = name_ru.lower()
+
+            # Классификация ближе к игровому аукциону / SC CORE
+            if raw_top == "artefact":
+                top = "artefact"
+            elif raw_top == "weapon":
+                top = "weapon"
+            elif raw_top == "armor":
+                top = "armor"
+            elif raw_top in ("attachment", "weapon_modules"):
+                top = "attachment"
+            elif raw_top == "bullet":
+                top = "bullet"
+            elif raw_top in ("containers", "backpacks"):
+                top = "containers"
+            elif raw_top in ("supply", "medicine", "grenade"):
+                top = "consumable"
+            elif raw_top == "device":
+                top = "device"
+            elif "skin" in path_l or "skins" in path_l or "краска" in name_l or "облик" in name_l:
+                top = "skins"
+            elif raw_top in ("other", "misc"):
+                # бартер/ресурсы vs остальное
+                resource_kw = (
+                    "камень", "гриб", "плесень", "корень", "железа", "руда",
+                    "лом", "провод", "схем", "батаре", "топлив", "ткан",
+                    "хитин", "шкур", "кост", "слиз", "пыльц", "споры",
+                    "жетон", "талон", "маяч", "запис",
+                )
+                if any(k in name_l for k in resource_kw):
+                    top = "resources"
+                elif any(k in name_l for k in ("краска", "камуфляж", "облик", "скин")):
+                    top = "skins"
+                elif any(k in name_l for k in ("часть ", "деталь", "модуль")):
+                    top = "resources"
+                else:
+                    top = "other"
+            else:
+                top = raw_top
             items.append(
                 {
                     "id": item_id,
@@ -312,26 +348,33 @@ async def get_chart(
 
 
 
+
 @app.get("/api/deals")
 async def get_deals(
     region: str = Query("RU"),
-    limit: int = Query(10, ge=1, le=15),
+    limit: int = Query(12, ge=1, le=20),
 ):
-    """Быстрые скидки: параллельно 10 артефактов, 1 стр. лотов + 1 стр. истории."""
+    """Выгодные лоты: оружие/броня/обвесы/контейнеры (не только арты). Без пустых."""
     import asyncio
 
-    arts = [it for it in ITEM_INDEX if it.get("top") == "artefact"][:12]
+    want = {"weapon", "armor", "attachment", "containers", "artefact"}
+    pool = [it for it in ITEM_INDEX if it.get("top") in want]
+    # чуть перемешаем по категориям
+    picked = []
+    for cat in ("weapon", "armor", "attachment", "containers", "artefact"):
+        picked.extend([it for it in pool if it.get("top") == cat][:5])
+    arts = picked[:18]
 
     async def one(it):
         try:
             lots_data, hist_data = await asyncio.gather(
                 api_get(
                     f"/{region}/auction/{it['id']}/lots",
-                    params={"limit": 15, "offset": 0, "sort": "buyout_price", "order": "asc"},
+                    params={"limit": 12, "offset": 0, "sort": "buyout_price", "order": "asc"},
                 ),
                 api_get(
                     f"/{region}/auction/{it['id']}/history",
-                    params={"limit": 30, "offset": 0},
+                    params={"limit": 25, "offset": 0},
                 ),
             )
         except Exception:
@@ -339,7 +382,8 @@ async def get_deals(
 
         lots = lots_data.get("lots") or []
         hist = hist_data.get("prices") or []
-        if not lots or not hist:
+        total_lots = lots_data.get("total") or len(lots)
+        if not lots or total_lots == 0:
             return None
 
         def lp(l):
@@ -353,7 +397,7 @@ async def get_deals(
         for l in lots:
             p = lp(l)
             a = l.get("amount") or 1
-            if p:
+            if p and p > 0:
                 units.append(p / a)
         if not units:
             return None
@@ -361,7 +405,7 @@ async def get_deals(
 
         hist_units = []
         for h in hist:
-            if h.get("price") is None:
+            if not h.get("price"):
                 continue
             a = h.get("amount") or 1
             hist_units.append(h["price"] / a)
@@ -369,17 +413,17 @@ async def get_deals(
             return None
         hist_units.sort()
         med = hist_units[len(hist_units) // 2]
-        if med <= 0:
+        if med <= 0 or min_lot >= med:
             return None
         discount = (med - min_lot) / med
-        if discount < 0.05:
+        if discount < 0.06:
             return None
         return {
             "item": pack_item(it),
             "min_price": round(min_lot),
             "median": round(med),
             "discount": round(discount * 100, 1),
-            "lots": lots_data.get("total") or len(lots),
+            "lots": total_lots,
         }
 
     results = await asyncio.gather(*[one(it) for it in arts])
