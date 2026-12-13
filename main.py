@@ -383,11 +383,12 @@ async def get_deals(
     import asyncio
 
     FEE = 0.05
-    want = ("weapon", "armor", "attachment", "containers", "artefact")
-    picked = []
-    for cat in want:
-        picked.extend([it for it in ITEM_INDEX if it.get("top") == cat][:12])
-    sample = picked[:40]
+    # как sztracker — упор на артефакты, плюс топ снаряги
+    arts = [it for it in ITEM_INDEX if it.get("top") == "artefact"][:40]
+    gear = []
+    for cat in ("weapon", "armor", "attachment", "containers"):
+        gear.extend([it for it in ITEM_INDEX if it.get("top") == cat][:8])
+    sample = arts + gear
 
     async def one(it):
         try:
@@ -430,7 +431,7 @@ async def get_deals(
             for h in hist
             if h.get("price") and h["price"] > 0
         )
-        if len(hist_units) < 5:
+        if len(hist_units) < 3:
             return None
         lo = max(0, len(hist_units) // 10)
         hi = max(lo + 1, len(hist_units) - lo)
@@ -444,7 +445,7 @@ async def get_deals(
         if profit <= 0:
             return None
         pct = profit / min_lot * 100
-        if pct < 8 or pct > 55:
+        if pct < 5 or pct > 60:
             return None
         if min_lot < 1000:
             return None

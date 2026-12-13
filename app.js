@@ -169,6 +169,8 @@ async function browseCatalog() {
   $('#toolbar').classList.add('hidden');
   $('#chartBox').classList.add('hidden');
   $('#suggest').classList.add('hidden');
+  $('#suggest').classList.remove('suggest-expanded');
+  document.body.classList.remove('suggest-open');
   try {
     const params = new URLSearchParams();
     if (activeCategory) params.set('category', activeCategory);
@@ -197,14 +199,35 @@ $('#filtersToggle').addEventListener('click', () => {
   const open = p.classList.toggle('hidden');
   $('#filtersArrow').textContent = open ? '▼' : '▲';
 });
+function updatePctLabel() {
+  const a = Number(fPctFrom.value) || 85;
+  const b = Number(fPctTo.value) || 175;
+  const lo = Math.min(a, b), hi = Math.max(a, b);
+  const el = document.getElementById('pctLabel');
+  const fv = document.getElementById('pctFromVal');
+  const tv = document.getElementById('pctToVal');
+  if (el) el.textContent = (lo <= 85 && hi >= 175) ? 'любой' : (lo + '% – ' + hi + '%');
+  if (fv) fv.textContent = lo + '%';
+  if (tv) tv.textContent = hi + '%';
+}
+
 $('#filtersReset').addEventListener('click', () => {
   fRarity.value = '';
   fUpg.value = '';
-  fPctFrom.value = '';
-  fPctTo.value = '';
+  fPctFrom.value = 85;
+  fPctTo.value = 175;
+  updatePctLabel();
   applySort();
 });
-[fRarity, fUpg, fPctFrom, fPctTo].forEach(el => el.addEventListener('change', applySort));
+[fRarity, fUpg].forEach(el => el.addEventListener('change', applySort));
+[fPctFrom, fPctTo].forEach(el => {
+  el.addEventListener('input', () => {
+    // не даём from > to визуально — меняем местами при фильтре
+    updatePctLabel();
+    applySort();
+  });
+});
+updatePctLabel();
 
 $$('.tab').forEach(tab => {
   tab.addEventListener('click', () => {
@@ -261,8 +284,22 @@ function getUpg(a) {
   return a.upgrade ?? a.enhancement ?? a.level ?? a.upg ?? null;
 }
 function getPct(a) {
-  for (const k of ['pct', 'percent', 'quality_pct', 'stats_random', 'sr', 'roll']) {
-    if (a[k] != null && a[k] !== '') return Number(a[k]);
+  // STALZONE: quality roll = additional.stats_random (1.0 = 100%, до ~1.75 = 175%)
+  if (a.stats_random != null && a.stats_random !== '') {
+    const n = Number(a.stats_random);
+    if (!Number.isNaN(n)) {
+      if (n > 0 && n <= 3) return Math.round(n * 1000) / 10; // 1.019 -> 101.9
+      if (n > 3) return n; // уже в процентах
+    }
+  }
+  for (const k of ['pct', 'percent', 'quality_pct', 'sr', 'roll']) {
+    if (a[k] != null && a[k] !== '') {
+      const n = Number(a[k]);
+      if (!Number.isNaN(n)) {
+        if (n > 0 && n <= 3) return Math.round(n * 1000) / 10;
+        return n;
+      }
+    }
   }
   return null;
 }
@@ -301,13 +338,16 @@ function matchLotFilters(row) {
     if (u == null || String(u) !== fUpg.value) return false;
   }
   const pct = getPct(a);
-  if (fPctFrom.value !== '') {
-    const from = Number(fPctFrom.value);
-    if (!Number.isNaN(from) && (pct == null || pct < from)) return false;
-  }
-  if (fPctTo.value !== '') {
-    const to = Number(fPctTo.value);
-    if (!Number.isNaN(to) && (pct == null || pct > to)) return false;
+  let from = Number(fPctFrom.value);
+  let to = Number(fPctTo.value);
+  if (Number.isNaN(from)) from = 85;
+  if (Number.isNaN(to)) to = 175;
+  const lo = Math.min(from, to);
+  const hi = Math.max(from, to);
+  // 85–175 = без фильтра
+  if (!(lo <= 85 && hi >= 175)) {
+    if (pct == null || Number.isNaN(pct)) return false;
+    if (pct < lo || pct > hi) return false;
   }
   return true;
 }
@@ -387,39 +427,40 @@ function sortHistory(list) {
 function rebuildLotFilters() {
   const all = [...rawLots, ...rawHistory];
   const rarSet = new Map();
-  const upgSet = new Set();
+  let hasUpg = false;
   let hasPct = false;
   all.forEach(row => {
     const r = rarityShort(row);
     if (r) rarSet.set(r.key, r.label);
     const u = getUpg(getAdd(row));
-    if (u != null && u !== '') upgSet.add(String(u));
+    if (u != null && u !== '') hasUpg = true;
     if (getPct(getAdd(row)) != null) hasPct = true;
   });
 
   const curR = fRarity.value;
   fRarity.innerHTML = '<option value="">Любая</option>';
-  [...rarSet.entries()].sort((a,b)=>String(a[0]).localeCompare(String(b[0]))).forEach(([k, label]) => {
+  [...rarSet.entries()].sort((a,b) => Number(a[0]) - Number(b[0]) || String(a[0]).localeCompare(String(b[0]))).forEach(([k, label]) => {
     const o = document.createElement('option');
     o.value = k; o.textContent = label;
     fRarity.appendChild(o);
   });
   if ([...fRarity.options].some(o => o.value === curR)) fRarity.value = curR;
 
+  // Полный список заточек 0..15, не только то что на странице
   const curU = fUpg.value;
   fUpg.innerHTML = '<option value="">Любая</option>';
-  [...upgSet].sort((a,b)=>Number(a)-Number(b)).forEach(u => {
+  for (let i = 0; i <= 15; i++) {
     const o = document.createElement('option');
-    o.value = u; o.textContent = '+' + u;
+    o.value = String(i);
+    o.textContent = '+' + i;
     fUpg.appendChild(o);
-  });
-  if ([...fUpg.options].some(o => o.value === curU)) fUpg.value = curU;
+  }
+  if (curU !== '' && [...fUpg.options].some(o => o.value === curU)) fUpg.value = curU;
 
-  // спрятать блоки без данных
   fRarity.closest('.f-label').style.display = rarSet.size ? '' : 'none';
-  fUpg.closest('.f-label').style.display = upgSet.size ? '' : 'none';
-  const pctRow = fPctFrom.closest('.f-row');
-  if (pctRow) pctRow.style.display = hasPct ? '' : 'none';
+  fUpg.closest('.f-label').style.display = hasUpg ? '' : 'none';
+  const pctBlock = document.getElementById('pctBlock');
+  if (pctBlock) pctBlock.style.display = hasPct ? '' : 'none';
 }
 
 function renderLots() {
@@ -555,22 +596,53 @@ async function loadChart(itemId) {
   const box = $('#chartBox');
   const empty = $('#chartEmpty');
   const canvas = $('#priceChart');
+  if (!box || !canvas) return;
   box.classList.remove('hidden');
   empty.classList.add('hidden');
+  const days = chartRange === 'day' ? 1 : chartRange === 'month' ? 30 : 7;
   try {
-    const r = await fetch(`/api/auction/${regionSelect.value}/${encodeURIComponent(itemId)}/chart?range=${chartRange}`);
-    if (!r.ok) throw new Error('chart');
-    const d = await r.json();
-    const pts = d.points || [];
+    let all = Array.isArray(rawHistory) ? [...rawHistory] : [];
+    // добираем историю, если мало точек
+    for (let page = 0; page < 8 && all.length < 800; page++) {
+      const r = await fetch(`/api/auction/${regionSelect.value}/${encodeURIComponent(itemId)}/history?limit=200&offset=${page * 200}`);
+      if (!r.ok) break;
+      const d = await r.json();
+      const batch = d.prices || [];
+      if (!batch.length) break;
+      // merge unique by time+price
+      const seen = new Set(all.map(p => p.time + ':' + p.price + ':' + (p.amount||1)));
+      for (const p of batch) {
+        const k = p.time + ':' + p.price + ':' + (p.amount||1);
+        if (!seen.has(k)) { all.push(p); seen.add(k); }
+      }
+      if (batch.length < 200) break;
+    }
+    const cutoff = Date.now() - days * 86400000;
+    const pts = [];
+    for (const p of all) {
+      if (p.price == null) continue;
+      const t = new Date(p.time).getTime();
+      if (!t || Number.isNaN(t) || t < cutoff) continue;
+      const a = p.amount || 1;
+      pts.push({ t: p.time, price: Math.round(p.price / a) });
+    }
+    pts.sort((a, b) => new Date(a.t) - new Date(b.t));
     if (pts.length < 2) {
-      empty.textContent = chartRange === 'day' ? 'Мало продаж за день — открой Неделю' : 'Мало продаж за период';
+      empty.textContent = all.length ? ('Мало точек за ' + days + 'д — есть ' + all.length + ' продаж всего') : 'Нет продаж';
       empty.classList.remove('hidden');
       const ctx = canvas.getContext('2d');
       ctx.clearRect(0, 0, canvas.width, canvas.height);
       return;
     }
+    // подгоняем canvas под ширину
+    const w = Math.max(280, box.clientWidth - 20);
+    canvas.width = w;
+    canvas.height = 140;
     drawChart(canvas, pts);
+    empty.classList.add('hidden');
   } catch (e) {
+    console.error(e);
+    empty.textContent = 'Ошибка графика';
     empty.classList.remove('hidden');
   }
 }
@@ -580,11 +652,21 @@ function drawChart(canvas, pts) {
   const w = canvas.width, h = canvas.height;
   ctx.clearRect(0, 0, w, h);
   const prices = pts.map(p => p.price);
-  const min = Math.min(...prices), max = Math.max(...prices);
-  const pad = 8;
+  let min = Math.min(...prices), max = Math.max(...prices);
+  if (min === max) { min *= 0.95; max *= 1.05; }
+  const pad = 12;
   const span = max - min || 1;
-  ctx.strokeStyle = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#6c8cff';
-  ctx.lineWidth = 2;
+  // grid
+  ctx.strokeStyle = 'rgba(255,255,255,0.06)';
+  ctx.lineWidth = 1;
+  for (let i = 0; i < 4; i++) {
+    const y = pad + (i / 3) * (h - pad * 2);
+    ctx.beginPath(); ctx.moveTo(pad, y); ctx.lineTo(w - pad, y); ctx.stroke();
+  }
+  // line
+  const accent = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#6c8cff';
+  ctx.strokeStyle = accent;
+  ctx.lineWidth = 2.5;
   ctx.beginPath();
   pts.forEach((p, i) => {
     const x = pad + (i / (pts.length - 1)) * (w - pad * 2);
@@ -592,17 +674,37 @@ function drawChart(canvas, pts) {
     if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
   });
   ctx.stroke();
-  // fill
+  // fill under
   ctx.lineTo(w - pad, h - pad);
   ctx.lineTo(pad, h - pad);
   ctx.closePath();
-  ctx.fillStyle = 'rgba(108,140,255,0.12)';
+  ctx.fillStyle = 'rgba(108,140,255,0.15)';
   ctx.fill();
+  // min/max labels
+  ctx.fillStyle = '#8b93a7';
+  ctx.font = '10px sans-serif';
+  ctx.fillText(String(max), 4, pad + 8);
+  ctx.fillText(String(min), 4, h - 4);
 }
 
 function showSuggest(items, isCatalog) {
   const suggest = $('#suggest');
   suggest.innerHTML = '';
+  suggest.classList.add('suggest-expanded');
+  document.body.classList.add('suggest-open');
+  const bar = document.createElement('div');
+  bar.className = 'suggest-close-bar';
+  bar.innerHTML = '<strong>Выбор предмета</strong>';
+  const closeBtn = document.createElement('button');
+  closeBtn.type = 'button';
+  closeBtn.textContent = 'Закрыть';
+  closeBtn.addEventListener('click', () => {
+    suggest.classList.add('hidden');
+    suggest.classList.remove('suggest-expanded');
+    document.body.classList.remove('suggest-open');
+  });
+  bar.appendChild(closeBtn);
+  suggest.appendChild(bar);
   items.forEach(it => {
     const btn = document.createElement('button');
     btn.type = 'button';
@@ -671,6 +773,8 @@ function showSuggest(items, isCatalog) {
 async function selectItem(item) {
   currentItem = item;
   $('#suggest').classList.add('hidden');
+  $('#suggest').classList.remove('suggest-expanded');
+  document.body.classList.remove('suggest-open');
   searchInput.value = item.name;
   $('#listTitle').textContent = item.name;
   showLoading(true);

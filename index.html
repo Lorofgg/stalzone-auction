@@ -84,9 +84,20 @@
             <option value="">Любая</option>
           </select>
         </label>
-        <div class="f-row">
-          <label class="f-label">% от<input type="number" id="fPctFrom" placeholder="—" min="0" max="100" /></label>
-          <label class="f-label">% до<input type="number" id="fPctTo" placeholder="—" min="0" max="100" /></label>
+        <div class="f-pct" id="pctBlock">
+          <div class="f-pct-head">
+            <span>Качество (ролл)</span>
+            <span id="pctLabel">85% – 175%</span>
+          </div>
+          <label class="f-slider-lab">от
+            <input type="range" id="fPctFrom" min="85" max="175" value="85" step="1" />
+            <span id="pctFromVal">85%</span>
+          </label>
+          <label class="f-slider-lab">до
+            <input type="range" id="fPctTo" min="85" max="175" value="175" step="1" />
+            <span id="pctToVal">175%</span>
+          </label>
+          <div class="f-pct-scale"><span>85%</span><span>130%</span><span>175%</span></div>
         </div>
         <button type="button" id="filtersReset" class="filters-reset">Сбросить</button>
       </div>
