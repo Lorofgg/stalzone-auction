@@ -34,7 +34,7 @@
         <h2>Выгодные лоты</h2>
         <button type="button" id="refreshDeals" class="small-btn">Обновить</button>
       </div>
-      <p class="home-hint">Скидка к медиане продаж (артефакты). Чем выше % — тем дешевле рынок.</p>
+      <p class="home-hint">Прибыль после комиссии 5% к медиане продаж. Отсекаем выбросы и пустые лоты.</p>
       <div id="dealsList" class="deals-list"></div>
       <div id="dealsLoading" class="loading">Ищем скидки…</div>
       <div id="dealsError" class="error hidden"></div>
@@ -109,9 +109,9 @@
       <!-- график -->
       <div id="chartBox" class="chart-box hidden">
         <div class="chart-ranges">
-          <button type="button" class="range-btn active" data-range="day">День</button>
-          <button type="button" class="range-btn" data-range="week">Неделя</button>
-          <button type="button" class="range-btn" data-range="month">Месяц</button>
+          <button type="button" class="range-btn" data-range="day">24ч</button>
+          <button type="button" class="range-btn active" data-range="week">7д</button>
+          <button type="button" class="range-btn" data-range="month">30д</button>
         </div>
         <canvas id="priceChart" width="320" height="120"></canvas>
         <div class="chart-empty hidden" id="chartEmpty">Мало продаж за период</div>

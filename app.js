@@ -91,13 +91,15 @@ async function loadDeals() {
       const icon = it.icon
         ? `<img src="${ICON_BASE}${escapeHtml(it.icon)}" alt="" onerror="this.style.display='none'" />`
         : `<span class="deal-fb">${escapeHtml((it.name || '?')[0])}</span>`;
+      const sold = deal.sold_day != null ? ` · ~${deal.sold_day}/день` : '';
+      const profit = deal.profit != null ? ` · +${formatPrice(deal.profit)}` : '';
       card.innerHTML = `
         <div class="deal-icon">${icon}</div>
         <div class="deal-body">
           <div class="deal-name">${escapeHtml(it.name || '')}</div>
-          <div class="deal-meta">от ${formatPrice(deal.min_price)} · рынок ~ ${formatPrice(deal.median)}</div>
+          <div class="deal-meta">лот ${formatPrice(deal.min_price)} · мед. ${formatPrice(deal.median)}${profit}${sold}</div>
         </div>
-        <div class="deal-disc">−${deal.discount}%</div>`;
+        <div class="deal-disc">+${deal.discount}%</div>`;
       card.addEventListener('click', () => {
         // переключить на рынок и открыть предмет
         $$('.app-tab').forEach(b => b.classList.toggle('active', b.dataset.view === 'market'));

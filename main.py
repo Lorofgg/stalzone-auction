@@ -134,18 +134,27 @@ async def load_item_index() -> None:
             elif "skin" in path_l or "skins" in path_l or "краска" in name_l or "облик" in name_l:
                 top = "skins"
             elif raw_top in ("other", "misc"):
-                # бартер/ресурсы vs остальное
                 resource_kw = (
-                    "камень", "гриб", "плесень", "корень", "железа", "руда",
-                    "лом", "провод", "схем", "батаре", "топлив", "ткан",
-                    "хитин", "шкур", "кост", "слиз", "пыльц", "споры",
-                    "жетон", "талон", "маяч", "запис",
+                    "камень", "гриб", "плесень", "корень", "руда", "лом",
+                    "провод", "схем", "батаре", "топлив", "ткан", "хитин",
+                    "шкур", "кост", "слиз", "пыльц", "споры", "жетон",
+                    "талон", "маяч", "запис", "семеч", "кулек", "срачник",
+                    "проволок", "процессор", "дрожж", "плазм", "сыворот",
+                    "эссенц", "катализ", "рассол", "ромашк", "часть ",
+                    "деталь", "ящик с ресурс",
                 )
-                if any(k in name_l for k in resource_kw):
-                    top = "resources"
-                elif any(k in name_l for k in ("краска", "камуфляж", "облик", "скин")):
+                skin_kw = ("краска", "камуфляж", "облик", "скин", "группы", "новогодн")
+                if "skin" in path_l or "skins" in path_l:
                     top = "skins"
-                elif any(k in name_l for k in ("часть ", "деталь", "модуль")):
+                elif any(k in name_l for k in skin_kw):
+                    top = "skins"
+                elif name_ru.startswith("«") and any(
+                    k in name_l for k in ("групп", "хранитель", "танк", "разведчик", "идущий")
+                ):
+                    top = "skins"
+                elif any(k in name_l for k in resource_kw):
+                    top = "resources"
+                elif name_ru.startswith("item.") or "brt." in name_l:
                     top = "resources"
                 else:
                     top = "other"
@@ -349,32 +358,33 @@ async def get_chart(
 
 
 
+
+
 @app.get("/api/deals")
 async def get_deals(
     region: str = Query("RU"),
-    limit: int = Query(12, ge=1, le=20),
+    limit: int = Query(15, ge=1, le=25),
 ):
-    """Выгодные лоты: оружие/броня/обвесы/контейнеры (не только арты). Без пустых."""
+    """Выгодные лоты: прибыль после 5% сбора, без выбросов."""
     import asyncio
 
-    want = {"weapon", "armor", "attachment", "containers", "artefact"}
-    pool = [it for it in ITEM_INDEX if it.get("top") in want]
-    # чуть перемешаем по категориям
+    FEE = 0.05
+    want = ("weapon", "armor", "attachment", "containers", "artefact")
     picked = []
-    for cat in ("weapon", "armor", "attachment", "containers", "artefact"):
-        picked.extend([it for it in pool if it.get("top") == cat][:5])
-    arts = picked[:18]
+    for cat in want:
+        picked.extend([it for it in ITEM_INDEX if it.get("top") == cat][:6])
+    sample = picked[:20]
 
     async def one(it):
         try:
             lots_data, hist_data = await asyncio.gather(
                 api_get(
                     f"/{region}/auction/{it['id']}/lots",
-                    params={"limit": 12, "offset": 0, "sort": "buyout_price", "order": "asc"},
+                    params={"limit": 15, "offset": 0, "sort": "buyout_price", "order": "asc"},
                 ),
                 api_get(
                     f"/{region}/auction/{it['id']}/history",
-                    params={"limit": 25, "offset": 0},
+                    params={"limit": 40, "offset": 0},
                 ),
             )
         except Exception:
@@ -382,16 +392,14 @@ async def get_deals(
 
         lots = lots_data.get("lots") or []
         hist = hist_data.get("prices") or []
-        total_lots = lots_data.get("total") or len(lots)
-        if not lots or total_lots == 0:
+        if not lots or not hist:
             return None
 
         def lp(l):
-            if l.get("buyoutPrice"):
-                return l["buyoutPrice"]
-            if l.get("currentPrice"):
-                return l["currentPrice"]
-            return l.get("startPrice")
+            for k in ("buyoutPrice", "currentPrice", "startPrice"):
+                if l.get(k):
+                    return l[k]
+            return None
 
         units = []
         for l in lots:
@@ -403,33 +411,44 @@ async def get_deals(
             return None
         min_lot = min(units)
 
-        hist_units = []
-        for h in hist:
-            if not h.get("price"):
-                continue
-            a = h.get("amount") or 1
-            hist_units.append(h["price"] / a)
-        if len(hist_units) < 3:
+        hist_units = sorted(
+            h["price"] / (h.get("amount") or 1)
+            for h in hist
+            if h.get("price") and h["price"] > 0
+        )
+        if len(hist_units) < 5:
             return None
-        hist_units.sort()
-        med = hist_units[len(hist_units) // 2]
+        lo = max(0, len(hist_units) // 10)
+        hi = max(lo + 1, len(hist_units) - lo)
+        core = hist_units[lo:hi] or hist_units
+        med = core[len(core) // 2]
         if med <= 0 or min_lot >= med:
             return None
-        discount = (med - min_lot) / med
-        if discount < 0.06:
+
+        sell_net = med * (1 - FEE)
+        profit = sell_net - min_lot
+        if profit <= 0:
             return None
+        pct = profit / min_lot * 100
+        if pct < 8 or pct > 55:
+            return None
+        if min_lot < 1000:
+            return None
+
         return {
             "item": pack_item(it),
             "min_price": round(min_lot),
             "median": round(med),
-            "discount": round(discount * 100, 1),
-            "lots": total_lots,
+            "profit": round(profit),
+            "discount": round(pct, 1),
+            "lots": lots_data.get("total") or len(lots),
+            "sold_day": round(len(hist_units) / 3.0, 1),
         }
 
-    results = await asyncio.gather(*[one(it) for it in arts])
+    results = await asyncio.gather(*[one(it) for it in sample])
     deals = [r for r in results if r]
     deals.sort(key=lambda d: d["discount"], reverse=True)
-    return {"region": region, "deals": deals[:limit]}
+    return {"region": region, "deals": deals[:limit], "fee": FEE}
 
 
 
