@@ -379,3 +379,99 @@ body.suggest-open .filters-panel {
   background: var(--accent); border: 2px solid #fff;
 }
 .f-slider-lab span { text-align: right; color: var(--text); font-weight: 650; font-size: 0.78rem; }
+
+.deals-list.deals-h {
+  display: flex;
+  flex-direction: row;
+  gap: 10px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  -webkit-overflow-scrolling: touch;
+  scroll-snap-type: x mandatory;
+  padding-bottom: 8px;
+}
+.deals-list.deals-h .deal-card {
+  flex: 0 0 78%;
+  max-width: 280px;
+  scroll-snap-align: start;
+}
+.chart-scroll {
+  overflow-x: auto;
+  overflow-y: hidden;
+  -webkit-overflow-scrolling: touch;
+  width: 100%;
+}
+.chart-scroll canvas {
+  display: block;
+  height: 160px;
+}
+.chart-tip {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 8px;
+  padding: 8px 10px;
+  background: var(--bg);
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  font-size: 0.82rem;
+}
+.chart-tip #chartTipPrice { color: var(--price); font-weight: 700; }
+.chart-tip #chartTipTime { color: var(--muted); }
+
+.home-summary {
+  font-size: 0.8rem;
+  color: var(--muted);
+  margin-bottom: 10px;
+}
+.home-search {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.home-search input {
+  flex: 1;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  color: var(--text);
+  padding: 10px 12px;
+}
+.home-alerts.card-soft {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 12px;
+  margin-bottom: 14px;
+}
+.home-alerts-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 8px;
+  font-weight: 600;
+}
+.home-section { margin-bottom: 18px; }
+.home-section h2 {
+  font-size: 1rem;
+  margin: 0;
+}
+.home-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 6px;
+}
+.home-filter { margin-bottom: 6px; }
+.fav-btn {
+  font-size: 1.2rem;
+  line-height: 1;
+  margin-left: 8px;
+}
+.switch {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.85rem;
+  color: var(--muted);
+}

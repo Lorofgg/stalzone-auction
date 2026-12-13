@@ -65,58 +65,235 @@ $$('.app-tab').forEach(btn => {
 // старт на главной — меню скрыто
 $('#menuBtn').classList.add('hidden');
 
-/* ---- home deals ---- */
+/* ---- home deals + feed + alerts + favs ---- */
+let _allDeals = [];
+const FAV_KEY = 'sz_favs';
+
+function getFavs() {
+  try { return JSON.parse(localStorage.getItem(FAV_KEY) || '[]'); } catch { return []; }
+}
+function setFavs(arr) {
+  localStorage.setItem(FAV_KEY, JSON.stringify(arr.slice(0, 30)));
+}
+function isFav(id) { return getFavs().some(f => f.id === id); }
+function toggleFav(item) {
+  if (!item || !item.id) return;
+  let favs = getFavs().filter(f => f.id !== item.id);
+  if (!isFav(item.id)) favs.unshift({ id: item.id, name: item.name, icon: item.icon });
+  setFavs(favs);
+  renderFavs();
+}
+
+function openItemFromHome(item) {
+  if (!item) return;
+  $$('.app-tab').forEach(b => b.classList.toggle('active', b.dataset.view === 'market'));
+  $('#viewHome').classList.add('hidden');
+  $('#viewMarket').classList.remove('hidden');
+  $('#menuBtn').classList.remove('hidden');
+  selectItem(item);
+}
+
+function dealCard(deal) {
+  const it = deal.item || {};
+  const card = document.createElement('button');
+  card.type = 'button';
+  card.className = 'deal-card';
+  const icon = it.icon
+    ? `<img src="${ICON_BASE}${escapeHtml(it.icon)}" alt="" onerror="this.style.display='none'" />`
+    : `<span class="deal-fb">${escapeHtml((it.name || '?')[0])}</span>`;
+  const sold = deal.sold_day != null ? ` · ~${deal.sold_day}/день` : '';
+  const profit = deal.profit != null ? ` · +${formatPrice(deal.profit)}` : '';
+  card.innerHTML = `
+    <div class="deal-icon">${icon}</div>
+    <div class="deal-body">
+      <div class="deal-name">${escapeHtml(it.name || '')}</div>
+      <div class="deal-meta">лот ${formatPrice(deal.min_price)} · мед. ${formatPrice(deal.median)}${profit}${sold}</div>
+    </div>
+    <div class="deal-disc">+${deal.discount}%</div>`;
+  card.addEventListener('click', () => openItemFromHome(it));
+  return card;
+}
+
+function lotFeedCard(row, mode) {
+  const it = row.item || {};
+  const card = document.createElement('button');
+  card.type = 'button';
+  card.className = 'deal-card';
+  const icon = it.icon
+    ? `<img src="${ICON_BASE}${escapeHtml(it.icon)}" alt="" onerror="this.style.display='none'" />`
+    : `<span class="deal-fb">${escapeHtml((it.name || '?')[0])}</span>`;
+  let meta = formatPrice(row.price);
+  if (row.amount > 1) meta += ` · ${row.amount} шт · ${formatPrice(row.unit)}/шт`;
+  if (mode === 'ending' && row.endTime) {
+    const d = new Date(row.endTime);
+    meta += ' · до ' + d.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
+  }
+  if (mode === 'liquid') meta = (row.lots || 0) + ' лотов';
+  card.innerHTML = `
+    <div class="deal-icon">${icon}</div>
+    <div class="deal-body">
+      <div class="deal-name">${escapeHtml(it.name || '')}</div>
+      <div class="deal-meta">${meta}</div>
+    </div>`;
+  card.addEventListener('click', () => openItemFromHome(it));
+  return card;
+}
+
+function renderDealsFiltered() {
+  const list = $('#dealsList');
+  if (!list) return;
+  list.classList.add('deals-h');
+  list.innerHTML = '';
+  const min = Number($('#dealMinPct')?.value || 5);
+  const filtered = _allDeals.filter(d => (d.discount || 0) >= min);
+  if (!filtered.length) {
+    list.innerHTML = '<p class="home-hint">Нет лотов от ' + min + '% — подвинь ползунок.</p>';
+    return;
+  }
+  filtered.forEach(d => list.appendChild(dealCard(d)));
+}
+
 async function loadDeals() {
   const list = $('#dealsList');
   const load = $('#dealsLoading');
   const err = $('#dealsError');
+  if (!list) return;
+  list.classList.add('deals-h');
   list.innerHTML = '';
-  load.classList.remove('hidden');
-  err.classList.add('hidden');
+  load?.classList.remove('hidden');
+  err?.classList.add('hidden');
   try {
     const region = regionSelect?.value || 'RU';
     const r = await fetch(`/api/deals?region=${region}&limit=25`);
     if (!r.ok) throw new Error('Не удалось загрузить');
     const d = await r.json();
-    load.classList.add('hidden');
-    if (!(d.deals || []).length) {
-      list.innerHTML = '<p class="home-hint">Сейчас явных скидок нет — зайди позже.</p>';
-      return;
-    }
-    d.deals.forEach(deal => {
-      const it = deal.item || {};
-      const card = document.createElement('button');
-      card.type = 'button';
-      card.className = 'deal-card';
-      const icon = it.icon
-        ? `<img src="${ICON_BASE}${escapeHtml(it.icon)}" alt="" onerror="this.style.display='none'" />`
-        : `<span class="deal-fb">${escapeHtml((it.name || '?')[0])}</span>`;
-      const sold = deal.sold_day != null ? ` · ~${deal.sold_day}/день` : '';
-      const profit = deal.profit != null ? ` · +${formatPrice(deal.profit)}` : '';
-      card.innerHTML = `
-        <div class="deal-icon">${icon}</div>
-        <div class="deal-body">
-          <div class="deal-name">${escapeHtml(it.name || '')}</div>
-          <div class="deal-meta">лот ${formatPrice(deal.min_price)} · мед. ${formatPrice(deal.median)}${profit}${sold}</div>
-        </div>
-        <div class="deal-disc">+${deal.discount}%</div>`;
-      card.addEventListener('click', () => {
-        // переключить на рынок и открыть предмет
-        $$('.app-tab').forEach(b => b.classList.toggle('active', b.dataset.view === 'market'));
-        $('#viewHome').classList.add('hidden');
-        $('#viewMarket').classList.remove('hidden');
-        selectItem(it);
-      });
-      list.appendChild(card);
-    });
+    load?.classList.add('hidden');
+    _allDeals = d.deals || [];
+    renderDealsFiltered();
   } catch (e) {
-    load.classList.add('hidden');
-    err.textContent = e.message || 'Ошибка';
-    err.classList.remove('hidden');
+    load?.classList.add('hidden');
+    if (err) { err.textContent = e.message || String(e); err.classList.remove('hidden'); }
   }
 }
-$('#refreshDeals')?.addEventListener('click', loadDeals);
-loadDeals();
+
+async function loadFeed() {
+  try {
+    const region = regionSelect?.value || 'RU';
+    const r = await fetch(`/api/feed?region=${region}`);
+    if (!r.ok) return;
+    const d = await r.json();
+    const sum = $('#homeSummary');
+    if (sum) sum.textContent = `Индекс: ${d.items_total || '—'} предметов · ${region}` + (d.cached ? ' · кэш' : '');
+    const fill = (id, rows, mode) => {
+      const el = $(id);
+      if (!el) return;
+      el.classList.add('deals-h');
+      el.innerHTML = '';
+      if (!(rows || []).length) {
+        el.innerHTML = '<p class="home-hint">Пусто</p>';
+        return;
+      }
+      rows.forEach(row => el.appendChild(lotFeedCard(row, mode)));
+    };
+    fill('#endingList', d.ending, 'ending');
+    fill('#newestList', d.newest, 'newest');
+    fill('#stacksList', d.stacks, 'stacks');
+    fill('#liquidList', d.liquid, 'liquid');
+  } catch (e) {
+    console.error(e);
+  }
+}
+
+function renderFavs() {
+  const el = $('#favList');
+  if (!el) return;
+  el.classList.add('deals-h');
+  el.innerHTML = '';
+  const favs = getFavs();
+  if (!favs.length) {
+    el.innerHTML = '<p class="home-hint">Пока пусто</p>';
+    return;
+  }
+  favs.forEach(it => {
+    const card = document.createElement('button');
+    card.type = 'button';
+    card.className = 'deal-card';
+    const icon = it.icon
+      ? `<img src="${ICON_BASE}${escapeHtml(it.icon)}" alt="" onerror="this.style.display='none'" />`
+      : `<span class="deal-fb">★</span>`;
+    card.innerHTML = `<div class="deal-icon">${icon}</div><div class="deal-body"><div class="deal-name">${escapeHtml(it.name || '')}</div><div class="deal-meta">избранное</div></div>`;
+    card.addEventListener('click', () => openItemFromHome(it));
+    el.appendChild(card);
+  });
+}
+
+function tgUserId() {
+  try {
+    return window.Telegram?.WebApp?.initDataUnsafe?.user?.id || null;
+  } catch { return null; }
+}
+
+async function syncAlerts() {
+  const id = tgUserId();
+  if (!id) return;
+  const on = $('#alertToggle')?.checked ?? true;
+  const min_pct = Number($('#alertMinPct')?.value || 10);
+  try {
+    await fetch('/api/alerts/register', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ chat_id: id, on, min_pct }),
+    });
+  } catch (e) { console.error(e); }
+}
+
+async function loadHome() {
+  renderFavs();
+  await Promise.all([loadDeals(), loadFeed()]);
+  const id = tgUserId();
+  if (id) {
+    try {
+      const r = await fetch('/api/alerts/status?chat_id=' + id);
+      if (r.ok) {
+        const s = await r.json();
+        if ($('#alertToggle')) $('#alertToggle').checked = !!s.on;
+        if ($('#alertMinPct') && s.min_pct) {
+          $('#alertMinPct').value = s.min_pct;
+          if ($('#alertMinVal')) $('#alertMinVal').textContent = s.min_pct + '%';
+        }
+      }
+    } catch {}
+  }
+}
+
+$('#refreshDeals')?.addEventListener('click', () => { loadDeals(); loadFeed(); });
+$('#dealMinPct')?.addEventListener('input', () => {
+  const v = $('#dealMinPct').value;
+  if ($('#dealMinVal')) $('#dealMinVal').textContent = v + '%';
+  renderDealsFiltered();
+});
+$('#alertMinPct')?.addEventListener('input', () => {
+  if ($('#alertMinVal')) $('#alertMinVal').textContent = $('#alertMinPct').value + '%';
+});
+$('#alertToggle')?.addEventListener('change', syncAlerts);
+$('#alertMinPct')?.addEventListener('change', syncAlerts);
+
+function goMarketSearch(q) {
+  $$('.app-tab').forEach(b => b.classList.toggle('active', b.dataset.view === 'market'));
+  $('#viewHome').classList.add('hidden');
+  $('#viewMarket').classList.remove('hidden');
+  $('#menuBtn').classList.remove('hidden');
+  if ($('#search')) {
+    $('#search').value = q || '';
+    doSearch();
+  }
+}
+$('#homeSearchBtn')?.addEventListener('click', () => goMarketSearch($('#homeSearch')?.value || ''));
+$('#homeSearch')?.addEventListener('keydown', e => {
+  if (e.key === 'Enter') goMarketSearch($('#homeSearch').value);
+});
+
+loadHome();
 
 /* ---- menu / categories ---- */
 function openMenu() { $('#sideMenu').classList.remove('hidden'); }
@@ -590,27 +767,29 @@ $$('.range-btn').forEach(btn => {
   });
 });
 
+let chartPoints = [];
+
 async function loadChart(itemId) {
   const box = $('#chartBox');
   const empty = $('#chartEmpty');
   const canvas = $('#priceChart');
+  const tip = $('#chartTip');
   if (!box || !canvas) return;
   box.classList.remove('hidden');
   empty.classList.add('hidden');
+  if (tip) tip.classList.add('hidden');
   const days = chartRange === 'day' ? 1 : chartRange === 'month' ? 30 : 7;
   try {
     let all = Array.isArray(rawHistory) ? [...rawHistory] : [];
-    // добираем историю, если мало точек
-    for (let page = 0; page < 8 && all.length < 800; page++) {
+    for (let page = 0; page < 6 && all.length < 600; page++) {
       const r = await fetch(`/api/auction/${regionSelect.value}/${encodeURIComponent(itemId)}/history?limit=200&offset=${page * 200}`);
       if (!r.ok) break;
       const d = await r.json();
       const batch = d.prices || [];
       if (!batch.length) break;
-      // merge unique by time+price
-      const seen = new Set(all.map(p => p.time + ':' + p.price + ':' + (p.amount||1)));
+      const seen = new Set(all.map(p => p.time + ':' + p.price + ':' + (p.amount || 1)));
       for (const p of batch) {
-        const k = p.time + ':' + p.price + ':' + (p.amount||1);
+        const k = p.time + ':' + p.price + ':' + (p.amount || 1);
         if (!seen.has(k)) { all.push(p); seen.add(k); }
       }
       if (batch.length < 200) break;
@@ -622,21 +801,22 @@ async function loadChart(itemId) {
       const t = new Date(p.time).getTime();
       if (!t || Number.isNaN(t) || t < cutoff) continue;
       const a = p.amount || 1;
-      pts.push({ t: p.time, price: Math.round(p.price / a) });
+      pts.push({ t: p.time, ts: t, price: Math.round(p.price / a) });
     }
-    pts.sort((a, b) => new Date(a.t) - new Date(b.t));
+    pts.sort((a, b) => a.ts - b.ts);
+    chartPoints = pts;
     if (pts.length < 2) {
-      empty.textContent = all.length ? ('Мало точек за ' + days + 'д — есть ' + all.length + ' продаж всего') : 'Нет продаж';
+      empty.textContent = all.length ? ('Мало точек за ' + days + 'д') : 'Нет продаж';
       empty.classList.remove('hidden');
       const ctx = canvas.getContext('2d');
       ctx.clearRect(0, 0, canvas.width, canvas.height);
       return;
     }
-    // подгоняем canvas под ширину
-    const w = Math.max(280, box.clientWidth - 20);
+    const scroll = $('#chartScroll');
+    const w = Math.max(pts.length * 3, (scroll ? scroll.clientWidth : 300) * 1.5, 400);
     canvas.width = w;
-    canvas.height = 140;
-    drawChart(canvas, pts);
+    canvas.height = 160;
+    drawChart(canvas, pts, -1);
     empty.classList.add('hidden');
   } catch (e) {
     console.error(e);
@@ -645,26 +825,56 @@ async function loadChart(itemId) {
   }
 }
 
-function drawChart(canvas, pts) {
+function bindChartTouch() {
+  const canvas = $('#priceChart');
+  if (!canvas || canvas._chartBound) return;
+  canvas._chartBound = true;
+  const showAt = (clientX) => {
+    if (!chartPoints.length) return;
+    const rect = canvas.getBoundingClientRect();
+    const x = (clientX - rect.left) * (canvas.width / rect.width);
+    const pad = 12;
+    const i = Math.round(((x - pad) / (canvas.width - pad * 2)) * (chartPoints.length - 1));
+    const idx = Math.max(0, Math.min(chartPoints.length - 1, i));
+    drawChart(canvas, chartPoints, idx);
+    const p = chartPoints[idx];
+    const tip = $('#chartTip');
+    if (!tip) return;
+    tip.classList.remove('hidden');
+    $('#chartTipPrice').textContent = formatPrice(p.price);
+    const d = new Date(p.t);
+    const time = d.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
+    const date = d.toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit', year: 'numeric' });
+    $('#chartTipTime').textContent = time + ' · ' + date;
+  };
+  canvas.addEventListener('pointerdown', (e) => { canvas.setPointerCapture(e.pointerId); showAt(e.clientX); });
+  canvas.addEventListener('pointermove', (e) => { if (e.buttons || e.pressure > 0) showAt(e.clientX); });
+  canvas.addEventListener('pointerup', () => {
+    if (chartPoints.length) drawChart(canvas, chartPoints, -1);
+  });
+}
+bindChartTouch();
+
+
+function drawChart(canvas, pts, activeIdx) {
   const ctx = canvas.getContext('2d');
   const w = canvas.width, h = canvas.height;
   ctx.clearRect(0, 0, w, h);
+  if (!pts || pts.length < 2) return;
   const prices = pts.map(p => p.price);
   let min = Math.min(...prices), max = Math.max(...prices);
-  if (min === max) { min *= 0.95; max *= 1.05; }
+  if (min === max) { min = min * 0.95; max = max * 1.05; }
   const pad = 12;
   const span = max - min || 1;
-  // grid
   ctx.strokeStyle = 'rgba(255,255,255,0.06)';
   ctx.lineWidth = 1;
   for (let i = 0; i < 4; i++) {
     const y = pad + (i / 3) * (h - pad * 2);
     ctx.beginPath(); ctx.moveTo(pad, y); ctx.lineTo(w - pad, y); ctx.stroke();
   }
-  // line
   const accent = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#6c8cff';
   ctx.strokeStyle = accent;
-  ctx.lineWidth = 2.5;
+  ctx.lineWidth = 2;
   ctx.beginPath();
   pts.forEach((p, i) => {
     const x = pad + (i / (pts.length - 1)) * (w - pad * 2);
@@ -672,17 +882,19 @@ function drawChart(canvas, pts) {
     if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
   });
   ctx.stroke();
-  // fill under
-  ctx.lineTo(w - pad, h - pad);
-  ctx.lineTo(pad, h - pad);
-  ctx.closePath();
-  ctx.fillStyle = 'rgba(108,140,255,0.15)';
-  ctx.fill();
-  // min/max labels
+  if (activeIdx != null && activeIdx >= 0 && activeIdx < pts.length) {
+    const p = pts[activeIdx];
+    const x = pad + (activeIdx / (pts.length - 1)) * (w - pad * 2);
+    const y = h - pad - ((p.price - min) / span) * (h - pad * 2);
+    ctx.strokeStyle = 'rgba(255,255,255,0.35)';
+    ctx.beginPath(); ctx.moveTo(x, pad); ctx.lineTo(x, h - pad); ctx.stroke();
+    ctx.fillStyle = accent;
+    ctx.beginPath(); ctx.arc(x, y, 5, 0, Math.PI * 2); ctx.fill();
+  }
   ctx.fillStyle = '#8b93a7';
   ctx.font = '10px sans-serif';
-  ctx.fillText(String(max), 4, pad + 8);
-  ctx.fillText(String(min), 4, h - 4);
+  ctx.fillText(String(Math.round(max)), 4, pad + 8);
+  ctx.fillText(String(Math.round(min)), 4, h - 4);
 }
 
 function showSuggest(items, isCatalog) {
@@ -755,6 +967,20 @@ function showSuggest(items, isCatalog) {
 
 async function selectItem(item) {
   currentItem = item;
+  // ★ избранное
+  let favBtn = document.getElementById('favBtn');
+  if (!favBtn) {
+    favBtn = document.createElement('button');
+    favBtn.type = 'button';
+    favBtn.id = 'favBtn';
+    favBtn.className = 'btn-ghost fav-btn';
+    const host = document.querySelector('.item-head') || document.querySelector('#itemTitle')?.parentElement;
+    if (host) host.appendChild(favBtn);
+  }
+  const syncStar = () => { favBtn.textContent = isFav(item.id) ? '★' : '☆'; };
+  syncStar();
+  favBtn.onclick = () => { toggleFav(item); syncStar(); };
+
   $('#suggest').classList.add('hidden');
   searchInput.value = item.name;
   $('#listTitle').textContent = item.name;
@@ -774,7 +1000,7 @@ async function selectItem(item) {
     applySort();
     $('#results').classList.remove('hidden');
     $('#toolbar').classList.remove('hidden');
-    loadChart(item.id);
+    loadChart(item.id); bindChartTouch();
   } catch (e) { showError(e.message || 'Ошибка'); }
   finally { showLoading(false); }
 }

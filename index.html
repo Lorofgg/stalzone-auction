@@ -29,15 +29,71 @@
     </nav>
 
     <!-- ===== ГЛАВНАЯ ===== -->
-    <section id="viewHome" class="view">
-      <div class="home-head">
-        <h2>Выгодные лоты</h2>
-        <button type="button" id="refreshDeals" class="small-btn">Обновить</button>
+    <section id="viewHome" class="view-home">
+      <div class="home-summary" id="homeSummary">Загрузка…</div>
+
+      <div class="home-search">
+        <input id="homeSearch" type="search" placeholder="Быстрый поиск → Рынок" autocomplete="off" />
+        <button type="button" id="homeSearchBtn" class="btn-primary">Найти</button>
       </div>
-      <p class="home-hint">Прибыль после комиссии 5% к медиане продаж. Отсекаем выбросы и пустые лоты.</p>
-      <div id="dealsList" class="deals-list"></div>
-      <div id="dealsLoading" class="loading">Ищем скидки…</div>
-      <div id="dealsError" class="error hidden"></div>
+
+      <div class="home-alerts card-soft">
+        <div class="home-alerts-row">
+          <span>Уведомления в Telegram</span>
+          <label class="switch">
+            <input type="checkbox" id="alertToggle" />
+            <span>вкл</span>
+          </label>
+        </div>
+        <label class="f-slider-lab">мин. %
+          <input type="range" id="alertMinPct" min="5" max="40" value="10" step="1" />
+          <span id="alertMinVal">10%</span>
+        </label>
+        <p class="home-hint">Напиши боту /start. Команды: /alert_on · /alert_off · /alert_min 15</p>
+      </div>
+
+      <div class="home-section">
+        <div class="home-head">
+          <h2>Выгодные лоты</h2>
+          <button type="button" id="refreshDeals" class="btn-ghost">Обновить</button>
+        </div>
+        <div class="home-filter">
+          <label class="f-slider-lab">от %
+            <input type="range" id="dealMinPct" min="3" max="40" value="5" step="1" />
+            <span id="dealMinVal">5%</span>
+          </label>
+        </div>
+        <p class="home-hint">Прибыль после 5% комиссии к медиане. Кэш ~45с.</p>
+        <div id="dealsLoading" class="home-loading hidden">Считаем…</div>
+        <div id="dealsList" class="deals-list deals-h"></div>
+        <div id="dealsError" class="error-box hidden"></div>
+      </div>
+
+      <div class="home-section">
+        <div class="home-head"><h2>Скоро конец</h2></div>
+        <div id="endingList" class="deals-list deals-h"></div>
+      </div>
+
+      <div class="home-section">
+        <div class="home-head"><h2>Свежие лоты</h2></div>
+        <div id="newestList" class="deals-list deals-h"></div>
+      </div>
+
+      <div class="home-section">
+        <div class="home-head"><h2>Дешёвые стаки</h2></div>
+        <div id="stacksList" class="deals-list deals-h"></div>
+      </div>
+
+      <div class="home-section">
+        <div class="home-head"><h2>Ликвидность</h2></div>
+        <div id="liquidList" class="deals-list deals-h"></div>
+      </div>
+
+      <div class="home-section">
+        <div class="home-head"><h2>Избранное</h2></div>
+        <p class="home-hint">Жми ★ на предмете на Рынке. Хранится на этом устройстве.</p>
+        <div id="favList" class="deals-list deals-h"></div>
+      </div>
     </section>
 
     <!-- ===== РЫНОК ===== -->
@@ -124,7 +180,13 @@
           <button type="button" class="range-btn active" data-range="week">7д</button>
           <button type="button" class="range-btn" data-range="month">30д</button>
         </div>
-        <canvas id="priceChart" width="320" height="120"></canvas>
+        <div class="chart-scroll" id="chartScroll">
+          <canvas id="priceChart" width="640" height="160"></canvas>
+        </div>
+        <div class="chart-tip hidden" id="chartTip">
+          <span id="chartTipPrice">—</span>
+          <span id="chartTipTime">—</span>
+        </div>
         <div class="chart-empty hidden" id="chartEmpty">Мало продаж за период</div>
       </div>
 

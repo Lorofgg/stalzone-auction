@@ -10,7 +10,7 @@ import httpx
 from dotenv import load_dotenv
 
 from aiogram import Bot, Dispatcher, types
-from aiogram.filters import CommandStart
+from aiogram.filters import CommandStart, Command
 from aiogram.types import (
     MenuButtonWebApp,
     WebAppInfo,
@@ -375,35 +375,35 @@ async def get_chart(
 
 
 
-# простой кэш выгодных лотов (60 сек)
+
+# простой кэш выгодных лотов (45 сек)
 _DEALS_CACHE: dict = {"ts": 0, "data": None, "region": ""}
 
 @app.get("/api/deals")
 async def get_deals(
     region: str = Query("RU"),
-    limit: int = Query(12, ge=1, le=25),
+    limit: int = Query(20, ge=1, le=30),
 ):
-    """Быстрые выгодные лоты: мало запросов + кэш 60с."""
+    """Выгодные лоты: арты + оружие/броня/обвесы, кэш 45с."""
     import asyncio, time
 
     now = time.time()
     if (
         _DEALS_CACHE["data"]
         and _DEALS_CACHE.get("region") == region
-        and now - _DEALS_CACHE["ts"] < 60
+        and now - _DEALS_CACHE["ts"] < 45
     ):
         data = _DEALS_CACHE["data"]
         return {"region": region, "deals": data[:limit], "fee": 0.05, "cached": True}
 
     FEE = 0.05
-    # только артефакты — быстрее и полезнее для перекупа
-    arts = [it for it in ITEM_INDEX if it.get("top") == "artefact"]
-    # берём 12 штук равномерно по списку
-    if len(arts) > 12:
-        step = max(1, len(arts) // 12)
-        sample = [arts[i * step] for i in range(12)]
-    else:
-        sample = arts[:12]
+    sample = []
+    for cat, n in (("artefact", 10), ("weapon", 5), ("armor", 4), ("attachment", 3), ("containers", 2)):
+        pool = [it for it in ITEM_INDEX if it.get("top") == cat]
+        if not pool:
+            continue
+        step = max(1, len(pool) // n)
+        sample.extend(pool[i * step] for i in range(min(n, len(pool))))
 
     async def one(it):
         try:
@@ -411,21 +411,21 @@ async def get_deals(
                 asyncio.gather(
                     api_get(
                         f"/{region}/auction/{it['id']}/lots",
-                        params={"limit": 8, "offset": 0, "sort": "buyout_price", "order": "asc"},
+                        params={"limit": 10, "offset": 0, "sort": "buyout_price", "order": "asc"},
                     ),
                     api_get(
                         f"/{region}/auction/{it['id']}/history",
-                        params={"limit": 20, "offset": 0},
+                        params={"limit": 25, "offset": 0},
                     ),
                 ),
-                timeout=8.0,
+                timeout=7.0,
             )
         except Exception:
             return None
 
         lots = lots_data.get("lots") or []
         hist = hist_data.get("prices") or []
-        if not lots or not hist:
+        if not lots or len(hist) < 2:
             return None
 
         def lp(l):
@@ -434,12 +434,7 @@ async def get_deals(
                     return l[k]
             return None
 
-        units = []
-        for l in lots:
-            p = lp(l)
-            a = l.get("amount") or 1
-            if p and p > 0:
-                units.append(p / a)
+        units = [lp(l) / (l.get("amount") or 1) for l in lots if lp(l)]
         if not units:
             return None
         min_lot = min(units)
@@ -449,23 +444,21 @@ async def get_deals(
             for h in hist
             if h.get("price") and h["price"] > 0
         )
-        if len(hist_units) < 3:
+        if len(hist_units) < 2:
             return None
         lo = max(0, len(hist_units) // 10)
         hi = max(lo + 1, len(hist_units) - lo)
         core = hist_units[lo:hi] or hist_units
         med = core[len(core) // 2]
-        if med <= 0 or min_lot >= med:
+        if med <= 0 or min_lot >= med * 0.98:
             return None
 
         sell_net = med * (1 - FEE)
         profit = sell_net - min_lot
-        if profit <= 0:
+        if profit < 500:
             return None
         pct = profit / min_lot * 100
-        if pct < 5 or pct > 60:
-            return None
-        if min_lot < 1000:
+        if pct < 3 or pct > 70:
             return None
 
         return {
@@ -488,6 +481,198 @@ async def get_deals(
 
 
 
+
+# --- feed cache ---
+_FEED_CACHE: dict = {"ts": 0, "region": "", "ending": [], "newest": [], "stacks": [], "liquid": []}
+
+async def _sample_lots(region: str, max_items: int = 18):
+    """Параллельно тянем лоты по выборке предметов."""
+    import asyncio
+    sample = []
+    for cat, n in (("artefact", 8), ("weapon", 4), ("armor", 3), ("attachment", 2), ("containers", 2)):
+        pool = [it for it in ITEM_INDEX if it.get("top") == cat]
+        if not pool:
+            continue
+        step = max(1, len(pool) // n)
+        sample.extend(pool[i * step] for i in range(min(n, len(pool))))
+    sample = sample[:max_items]
+
+    async def one(it):
+        try:
+            data = await asyncio.wait_for(
+                api_get(
+                    f"/{region}/auction/{it['id']}/lots",
+                    params={"limit": 12, "offset": 0, "sort": "buyout_price", "order": "asc"},
+                ),
+                timeout=6.0,
+            )
+            return it, data.get("lots") or [], data.get("total") or 0
+        except Exception:
+            return it, [], 0
+
+    return await asyncio.gather(*[one(it) for it in sample])
+
+
+def _lot_price(l):
+    for k in ("buyoutPrice", "currentPrice", "startPrice"):
+        if l.get(k):
+            return l[k]
+    return None
+
+
+@app.get("/api/feed")
+async def market_feed(region: str = Query("RU")):
+    """Скоро конец / свежие / стаки / ликвидность — одним ответом + кэш 50с."""
+    import time
+    now = time.time()
+    if (
+        _FEED_CACHE["ending"]
+        and _FEED_CACHE.get("region") == region
+        and now - _FEED_CACHE["ts"] < 50
+    ):
+        return {
+            "region": region,
+            "cached": True,
+            "ending": _FEED_CACHE["ending"],
+            "newest": _FEED_CACHE["newest"],
+            "stacks": _FEED_CACHE["stacks"],
+            "liquid": _FEED_CACHE["liquid"],
+            "items_total": len(ITEM_INDEX),
+        }
+
+    rows = await _sample_lots(region, 16)
+    ending, newest, stacks = [], [], []
+    for it, lots, total in rows:
+        packed = pack_item(it)
+        for l in lots:
+            p = _lot_price(l)
+            if not p or p <= 0:
+                continue
+            amount = l.get("amount") or 1
+            unit = p / amount
+            row = {
+                "item": packed,
+                "price": round(p),
+                "unit": round(unit),
+                "amount": amount,
+                "endTime": l.get("endTime"),
+                "startTime": l.get("startTime"),
+                "total_lots": total,
+            }
+            ending.append(row)
+            newest.append(row)
+            if amount > 1:
+                stacks.append(row)
+
+    from datetime import datetime, timezone
+
+    def parse_t(s):
+        if not s:
+            return 0
+        try:
+            return datetime.fromisoformat(str(s).replace("Z", "+00:00")).timestamp()
+        except Exception:
+            return 0
+
+    now_ts = datetime.now(timezone.utc).timestamp()
+    ending = [r for r in ending if parse_t(r.get("endTime")) > now_ts]
+    ending.sort(key=lambda r: parse_t(r.get("endTime")))
+    newest.sort(key=lambda r: parse_t(r.get("startTime")), reverse=True)
+    stacks.sort(key=lambda r: r["unit"])
+
+    # ликвидность: предметы с наибольшим total lots в выборке
+    liquid = []
+    for it, lots, total in rows:
+        if total >= 5:
+            liquid.append({"item": pack_item(it), "lots": total})
+    liquid.sort(key=lambda x: x["lots"], reverse=True)
+
+    _FEED_CACHE.update(
+        {
+            "ts": time.time(),
+            "region": region,
+            "ending": ending[:20],
+            "newest": newest[:20],
+            "stacks": stacks[:15],
+            "liquid": liquid[:12],
+        }
+    )
+    return {
+        "region": region,
+        "cached": False,
+        "ending": _FEED_CACHE["ending"],
+        "newest": _FEED_CACHE["newest"],
+        "stacks": _FEED_CACHE["stacks"],
+        "liquid": _FEED_CACHE["liquid"],
+        "items_total": len(ITEM_INDEX),
+    }
+
+
+# --- Telegram alerts ---
+_ALERT_SUBS: dict = {}  # chat_id -> {"min_pct": float, "on": bool}
+
+
+@app.post("/api/alerts/register")
+async def alerts_register(payload: dict):
+    """Регистрация chat_id из Mini App (Telegram.WebApp.initDataUnsafe.user)."""
+    chat_id = payload.get("chat_id")
+    if not chat_id:
+        raise HTTPException(400, "chat_id required")
+    min_pct = float(payload.get("min_pct") or 10)
+    on = bool(payload.get("on", True))
+    _ALERT_SUBS[int(chat_id)] = {"min_pct": min_pct, "on": on}
+    return {"ok": True, "chat_id": int(chat_id), "min_pct": min_pct, "on": on}
+
+
+@app.get("/api/alerts/status")
+async def alerts_status(chat_id: int = Query(...)):
+    sub = _ALERT_SUBS.get(int(chat_id))
+    if not sub:
+        return {"on": False, "min_pct": 10, "registered": False}
+    return {"on": sub["on"], "min_pct": sub["min_pct"], "registered": True}
+
+
+async def _notify_deals_loop():
+    import asyncio
+    while True:
+        try:
+            await asyncio.sleep(90)
+            if not bot or not _ALERT_SUBS:
+                continue
+            # reuse deals cache or refresh
+            for region in ("RU",):
+                try:
+                    deals_resp = await get_deals(region=region, limit=15)
+                except Exception:
+                    continue
+                deals = deals_resp.get("deals") or []
+                for chat_id, sub in list(_ALERT_SUBS.items()):
+                    if not sub.get("on"):
+                        continue
+                    min_pct = sub.get("min_pct") or 10
+                    hits = [d for d in deals if d.get("discount", 0) >= min_pct][:5]
+                    if not hits:
+                        continue
+                    lines = ["<b>Выгодные лоты</b> (≥{:.0f}%)".format(min_pct)]
+                    for d in hits:
+                        name = (d.get("item") or {}).get("name") or "?"
+                        lines.append(
+                            "• {name}: лот {lot} · +{pct}% (+{profit})".format(
+                                name=name,
+                                lot=d.get("min_price"),
+                                pct=d.get("discount"),
+                                profit=d.get("profit"),
+                            )
+                        )
+                    try:
+                        await bot.send_message(chat_id, "\n".join(lines))
+                    except Exception as e:
+                        print("notify error", chat_id, e)
+        except Exception as e:
+            print("notify loop", e)
+
+
+
 bot = None
 dp = None
 
@@ -497,8 +682,12 @@ if BOT_TOKEN:
 
     @dp.message(CommandStart())
     async def cmd_start(message: types.Message):
+        _ALERT_SUBS[message.chat.id] = {"min_pct": 10.0, "on": True}
         if not WEBAPP_URL:
-            await message.answer("WEBAPP_URL ещё не задан в Render.")
+            await message.answer(
+                "Подписка на алерты включена (от 10%).\n"
+                "WEBAPP_URL ещё не задан — приложение откроется после настройки."
+            )
             return
         kb = InlineKeyboardMarkup(
             inline_keyboard=[
@@ -510,7 +699,40 @@ if BOT_TOKEN:
                 ]
             ]
         )
-        await message.answer("STALZONE Аукцион", reply_markup=kb)
+        await message.answer(
+            "STALZONE Аукцион\n"
+            "Алерты в этот чат: <b>вкл</b> (от 10% прибыли).\n"
+            "Команды: /alert_on · /alert_off · /alert_min 15",
+            reply_markup=kb,
+        )
+
+    @dp.message(Command("alert_on"))
+    async def alert_on(message: types.Message):
+        sub = _ALERT_SUBS.get(message.chat.id) or {"min_pct": 10.0}
+        sub["on"] = True
+        _ALERT_SUBS[message.chat.id] = sub
+        await message.answer("Алерты включены (от {:.0f}%).".format(sub["min_pct"]))
+
+    @dp.message(Command("alert_off"))
+    async def alert_off(message: types.Message):
+        sub = _ALERT_SUBS.get(message.chat.id) or {"min_pct": 10.0}
+        sub["on"] = False
+        _ALERT_SUBS[message.chat.id] = sub
+        await message.answer("Алерты выключены.")
+
+    @dp.message(Command("alert_min"))
+    async def alert_min(message: types.Message):
+        parts = (message.text or "").split()
+        try:
+            val = float(parts[1]) if len(parts) > 1 else 10.0
+        except Exception:
+            await message.answer("Пример: /alert_min 12")
+            return
+        sub = _ALERT_SUBS.get(message.chat.id) or {"on": True}
+        sub["min_pct"] = val
+        sub["on"] = True
+        _ALERT_SUBS[message.chat.id] = sub
+        await message.answer("Минимум прибыли для алерта: {:.0f}%.".format(val))
 
 
 @app.post("/webhook")
@@ -525,7 +747,9 @@ async def telegram_webhook(request: Request):
 
 @app.on_event("startup")
 async def on_startup():
+    import asyncio
     await load_item_index()
+    asyncio.create_task(_notify_deals_loop())
     if bot and WEBAPP_URL and "example.com" not in WEBAPP_URL:
         try:
             await bot.set_webhook(WEBAPP_URL.rstrip("/") + "/webhook")
