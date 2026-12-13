@@ -169,8 +169,6 @@ async function browseCatalog() {
   $('#toolbar').classList.add('hidden');
   $('#chartBox').classList.add('hidden');
   $('#suggest').classList.add('hidden');
-  $('#suggest').classList.remove('suggest-expanded');
-  document.body.classList.remove('suggest-open');
   try {
     const params = new URLSearchParams();
     if (activeCategory) params.set('category', activeCategory);
@@ -690,21 +688,6 @@ function drawChart(canvas, pts) {
 function showSuggest(items, isCatalog) {
   const suggest = $('#suggest');
   suggest.innerHTML = '';
-  suggest.classList.add('suggest-expanded');
-  document.body.classList.add('suggest-open');
-  const bar = document.createElement('div');
-  bar.className = 'suggest-close-bar';
-  bar.innerHTML = '<strong>Выбор предмета</strong>';
-  const closeBtn = document.createElement('button');
-  closeBtn.type = 'button';
-  closeBtn.textContent = 'Закрыть';
-  closeBtn.addEventListener('click', () => {
-    suggest.classList.add('hidden');
-    suggest.classList.remove('suggest-expanded');
-    document.body.classList.remove('suggest-open');
-  });
-  bar.appendChild(closeBtn);
-  suggest.appendChild(bar);
   items.forEach(it => {
     const btn = document.createElement('button');
     btn.type = 'button';
@@ -773,8 +756,6 @@ function showSuggest(items, isCatalog) {
 async function selectItem(item) {
   currentItem = item;
   $('#suggest').classList.add('hidden');
-  $('#suggest').classList.remove('suggest-expanded');
-  document.body.classList.remove('suggest-open');
   searchInput.value = item.name;
   $('#listTitle').textContent = item.name;
   showLoading(true);

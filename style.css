@@ -127,7 +127,8 @@ header h1 span { color: var(--accent); }
 
 .suggest {
   background: var(--card); border: 1px solid var(--border); border-radius: 12px;
-  margin-bottom: 12px; max-height: 280px; overflow-y: auto;
+  margin-bottom: 12px; max-height: 55vh; overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
 }
 .suggest-item {
   display: flex; align-items: center; gap: 10px; width: 100%; padding: 10px 12px;
@@ -241,7 +242,7 @@ tr.best td { background: var(--best); }
 
 
 /* Выпадающий список предметов — на весь экран вниз */
-.suggest-expanded {
+.suggest-expanded-DISABLED {
   position: fixed;
   left: 0;
   right: 0;
@@ -267,7 +268,7 @@ tr.best td { background: var(--best); }
   width: 48px;
   height: 48px;
 }
-body.suggest-open .app > header,
+body.suggest-open-DISABLED .app > header,
 body.suggest-open .app-tabs,
 body.suggest-open .search-box,
 body.suggest-open .region-select,

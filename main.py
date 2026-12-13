@@ -374,33 +374,51 @@ async def get_chart(
 
 
 
+
+# простой кэш выгодных лотов (60 сек)
+_DEALS_CACHE: dict = {"ts": 0, "data": None, "region": ""}
+
 @app.get("/api/deals")
 async def get_deals(
     region: str = Query("RU"),
-    limit: int = Query(25, ge=1, le=40),
+    limit: int = Query(12, ge=1, le=25),
 ):
-    """Выгодные лоты: прибыль после 5% сбора, без выбросов."""
-    import asyncio
+    """Быстрые выгодные лоты: мало запросов + кэш 60с."""
+    import asyncio, time
+
+    now = time.time()
+    if (
+        _DEALS_CACHE["data"]
+        and _DEALS_CACHE.get("region") == region
+        and now - _DEALS_CACHE["ts"] < 60
+    ):
+        data = _DEALS_CACHE["data"]
+        return {"region": region, "deals": data[:limit], "fee": 0.05, "cached": True}
 
     FEE = 0.05
-    # как sztracker — упор на артефакты, плюс топ снаряги
-    arts = [it for it in ITEM_INDEX if it.get("top") == "artefact"][:40]
-    gear = []
-    for cat in ("weapon", "armor", "attachment", "containers"):
-        gear.extend([it for it in ITEM_INDEX if it.get("top") == cat][:8])
-    sample = arts + gear
+    # только артефакты — быстрее и полезнее для перекупа
+    arts = [it for it in ITEM_INDEX if it.get("top") == "artefact"]
+    # берём 12 штук равномерно по списку
+    if len(arts) > 12:
+        step = max(1, len(arts) // 12)
+        sample = [arts[i * step] for i in range(12)]
+    else:
+        sample = arts[:12]
 
     async def one(it):
         try:
-            lots_data, hist_data = await asyncio.gather(
-                api_get(
-                    f"/{region}/auction/{it['id']}/lots",
-                    params={"limit": 15, "offset": 0, "sort": "buyout_price", "order": "asc"},
+            lots_data, hist_data = await asyncio.wait_for(
+                asyncio.gather(
+                    api_get(
+                        f"/{region}/auction/{it['id']}/lots",
+                        params={"limit": 8, "offset": 0, "sort": "buyout_price", "order": "asc"},
+                    ),
+                    api_get(
+                        f"/{region}/auction/{it['id']}/history",
+                        params={"limit": 20, "offset": 0},
+                    ),
                 ),
-                api_get(
-                    f"/{region}/auction/{it['id']}/history",
-                    params={"limit": 40, "offset": 0},
-                ),
+                timeout=8.0,
             )
         except Exception:
             return None
@@ -457,13 +475,16 @@ async def get_deals(
             "profit": round(profit),
             "discount": round(pct, 1),
             "lots": lots_data.get("total") or len(lots),
-            "sold_day": round(len(hist_units) / 3.0, 1),
+            "sold_day": round(len(hist_units) / 2.0, 1),
         }
 
     results = await asyncio.gather(*[one(it) for it in sample])
     deals = [r for r in results if r]
     deals.sort(key=lambda d: d["discount"], reverse=True)
-    return {"region": region, "deals": deals[:limit], "fee": FEE}
+    _DEALS_CACHE["ts"] = time.time()
+    _DEALS_CACHE["data"] = deals
+    _DEALS_CACHE["region"] = region
+    return {"region": region, "deals": deals[:limit], "fee": FEE, "cached": False}
 
 
 
