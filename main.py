@@ -401,14 +401,16 @@ QLT_NAME = {
 }
 
 
-def _pick_sample(max_n: int = 14) -> list:
+def _pick_sample(max_n: int = 16) -> list:
     sample = []
     for cat, n in (
-        ("artefact", 7),
-        ("weapon", 3),
+        ("artefact", 5),
+        ("weapon", 2),
         ("armor", 2),
         ("attachment", 1),
         ("containers", 1),
+        ("bullet", 3),
+        ("consumable", 2),
     ):
         pool = [it for it in ITEM_INDEX if it.get("top") == cat]
         if not pool:
@@ -597,9 +599,25 @@ async def market_feed(region: str = Query("RU")):
             total = lots_data.get("total") or len(lots)
             packed = pack_item(it)
 
-            # ликвидность = продаж в выборке истории / грубо за сутки
-            sold_day = round(len(hist) / 1.5, 1) if hist else 0
-            if sold_day >= 1:
+            # sold/day по timestamps истории
+            sold_day = 0.0
+            if hist:
+                times = []
+                for h in hist:
+                    t = h.get("time")
+                    if not t:
+                        continue
+                    try:
+                        times.append(datetime.fromisoformat(str(t).replace("Z", "+00:00")).timestamp())
+                    except Exception:
+                        pass
+                if len(times) >= 2:
+                    span = max(times) - min(times)
+                    days = max(span / 86400.0, 0.25)
+                    sold_day = round(len(times) / days, 1)
+                elif times:
+                    sold_day = float(len(times))
+            if sold_day >= 0.5:
                 liquid.append({"item": packed, "lots": total, "sold_day": sold_day})
 
             for l in lots:
@@ -633,6 +651,44 @@ async def market_feed(region: str = Query("RU")):
     newest.sort(key=lambda r: parse_t(r.get("startTime")), reverse=True)
     stacks.sort(key=lambda r: r["unit"])
     liquid.sort(key=lambda x: x.get("sold_day") or 0, reverse=True)
+
+    # если стаков нет — добираем патроны/расходники отдельно
+    if len(stacks) < 5:
+        extra = [it for it in ITEM_INDEX if it.get("top") in ("bullet", "consumable", "resources")][:8]
+        for it in extra:
+            try:
+                import asyncio as _aio
+                data = await _aio.wait_for(
+                    api_get(
+                        f"/{region}/auction/{it['id']}/lots",
+                        params={"limit": 20, "offset": 0, "sort": "buyout_price", "order": "asc"},
+                    ),
+                    timeout=10.0,
+                )
+            except Exception:
+                continue
+            packed = pack_item(it)
+            for l in data.get("lots") or []:
+                amt = l.get("amount") or l.get("quantity") or 1
+                try:
+                    amt = int(amt)
+                except Exception:
+                    amt = 1
+                if amt < 2:
+                    continue
+                unit = lot_unit_price(l)
+                if not unit:
+                    continue
+                stacks.append({
+                    "item": packed,
+                    "price": round(unit * amt),
+                    "unit": round(unit),
+                    "amount": amt,
+                    "endTime": l.get("endTime"),
+                    "startTime": l.get("startTime"),
+                    "total_lots": data.get("total") or 0,
+                })
+        stacks.sort(key=lambda r: r["unit"])
 
     _FEED_CACHE.update(
         {

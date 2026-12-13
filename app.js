@@ -75,6 +75,23 @@ function getFavs() {
 function setFavs(arr) {
   localStorage.setItem(FAV_KEY, JSON.stringify(arr.slice(0, 30)));
 }
+
+function updateFavSearchBtn() {
+  const btn = $('#favSearchBtn');
+  if (!btn) return;
+  const item = currentItem;
+  if (!item || !item.id) {
+    btn.classList.add('hidden');
+    return;
+  }
+  btn.classList.remove('hidden');
+  btn.textContent = isFav(item.id) ? '★' : '☆';
+  btn.onclick = () => {
+    toggleFav(item);
+    btn.textContent = isFav(item.id) ? '★' : '☆';
+  };
+}
+
 function isFav(id) { return getFavs().some(f => f.id === id); }
 function toggleFav(item) {
   if (!item || !item.id) return;
@@ -91,6 +108,7 @@ function openItemFromHome(item) {
   $('#viewMarket').classList.remove('hidden');
   $('#menuBtn').classList.remove('hidden');
   selectItem(item);
+  updateFavSearchBtn();
 }
 
 function dealCard(deal) {
@@ -1002,7 +1020,7 @@ async function selectItem(item) {
     applySort();
     $('#results').classList.remove('hidden');
     $('#toolbar').classList.remove('hidden');
-    loadChart(item.id); bindChartTouch();
+    loadChart(item.id); bindChartTouch(); updateFavSearchBtn();
   } catch (e) { showError(e.message || 'Ошибка'); }
   finally { showLoading(false); }
 }
