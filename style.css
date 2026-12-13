@@ -539,3 +539,11 @@ button, .btn-ghost, .btn-primary, .filters-reset, .range-btn {
   font-size: 0.85rem;
   padding: 8px 0;
 }
+
+.deal-rar {
+  display: inline-block;
+  font-size: 0.7rem;
+  font-weight: 600;
+  color: var(--accent);
+  margin-left: 4px;
+}

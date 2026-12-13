@@ -103,10 +103,11 @@ function dealCard(deal) {
     : `<span class="deal-fb">${escapeHtml((it.name || '?')[0])}</span>`;
   const sold = deal.sold_day != null ? ` · ~${deal.sold_day}/день` : '';
   const profit = deal.profit != null ? ` · +${formatPrice(deal.profit)}` : '';
+  const rar = deal.rarity ? `<span class="deal-rar">${escapeHtml(deal.rarity)}</span>` : '';
   card.innerHTML = `
     <div class="deal-icon">${icon}</div>
     <div class="deal-body">
-      <div class="deal-name">${escapeHtml(it.name || '')}</div>
+      <div class="deal-name">${escapeHtml(it.name || '')} ${rar}</div>
       <div class="deal-meta">лот ${formatPrice(deal.min_price)} · мед. ${formatPrice(deal.median)}${profit}${sold}</div>
     </div>
     <div class="deal-disc">+${deal.discount}%</div>`;
@@ -123,12 +124,13 @@ function lotFeedCard(row, mode) {
     ? `<img src="${ICON_BASE}${escapeHtml(it.icon)}" alt="" onerror="this.style.display='none'" />`
     : `<span class="deal-fb">${escapeHtml((it.name || '?')[0])}</span>`;
   let meta = formatPrice(row.price);
-  if (row.amount > 1) meta += ` · ${row.amount} шт · ${formatPrice(row.unit)}/шт`;
+  if (row.amount > 1) meta += ` · ×${row.amount} · ${formatPrice(row.unit)}/шт`;
+  else if (mode === 'stacks') meta += ` · ${formatPrice(row.unit)}/шт`;
   if (mode === 'ending' && row.endTime) {
     const d = new Date(row.endTime);
     meta += ' · до ' + d.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
   }
-  if (mode === 'liquid') meta = (row.lots || 0) + ' лотов';
+  if (mode === 'liquid') meta = `~${row.sold_day != null ? row.sold_day : '?'} прод./день`;
   card.innerHTML = `
     <div class="deal-icon">${icon}</div>
     <div class="deal-body">

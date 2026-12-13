@@ -386,19 +386,28 @@ async def get_chart(
 
 
 
-# ---------- deals / feed (быстро, очередь, без buyout=0) ----------
+
+# ---------- deals / feed ----------
 _DEALS_CACHE: dict = {"ts": 0, "data": None, "region": ""}
 _FEED_CACHE: dict = {"ts": 0, "region": "", "ending": [], "newest": [], "stacks": [], "liquid": []}
 
+QLT_NAME = {
+    0: "Обычный",
+    1: "Необычный",
+    2: "Особый",
+    3: "Редкий",
+    4: "Исключительный",
+    5: "Легендарный",
+}
+
 
 def _pick_sample(max_n: int = 14) -> list:
-    """Популярные категории, равномерная выборка."""
     sample = []
     for cat, n in (
-        ("artefact", 6),
+        ("artefact", 7),
         ("weapon", 3),
         ("armor", 2),
-        ("attachment", 2),
+        ("attachment", 1),
         ("containers", 1),
     ):
         pool = [it for it in ITEM_INDEX if it.get("top") == cat]
@@ -406,7 +415,6 @@ def _pick_sample(max_n: int = 14) -> list:
             continue
         step = max(1, len(pool) // n)
         sample.extend(pool[i * step] for i in range(min(n, len(pool))))
-    # fallback: первые из индекса
     if len(sample) < 8:
         sample = ITEM_INDEX[:14]
     return sample[:max_n]
@@ -419,40 +427,50 @@ async def _fetch_lots_hist(region: str, it: dict):
             asyncio.gather(
                 api_get(
                     f"/{region}/auction/{it['id']}/lots",
-                    params={"limit": 15, "offset": 0, "sort": "buyout_price", "order": "asc"},
+                    params={"limit": 40, "offset": 0, "sort": "buyout_price", "order": "asc"},
                 ),
                 api_get(
                     f"/{region}/auction/{it['id']}/history",
-                    params={"limit": 30, "offset": 0},
+                    params={"limit": 80, "offset": 0},
                 ),
             ),
-            timeout=12.0,
+            timeout=14.0,
         )
         return it, lots_data, hist_data
     except Exception:
         return it, None, None
 
 
+def _qlt(obj: dict):
+    a = obj.get("additional") or {}
+    if a.get("qlt") is None:
+        return None
+    try:
+        return int(a["qlt"])
+    except Exception:
+        return None
+
+
 @app.get("/api/deals")
 async def get_deals(
     region: str = Query("RU"),
-    limit: int = Query(20, ge=1, le=30),
+    limit: int = Query(25, ge=1, le=40),
 ):
+    """Выгода только внутри одной редкости (qlt)."""
     import asyncio, time
 
     now = time.time()
     if (
         _DEALS_CACHE["data"] is not None
-        and _FEED_CACHE.get("region") == region
-        and now - _DEALS_CACHE["ts"] < 40
         and _DEALS_CACHE.get("region") == region
+        and now - _DEALS_CACHE["ts"] < 40
     ):
         return {"region": region, "deals": (_DEALS_CACHE["data"] or [])[:limit], "fee": 0.05, "cached": True}
 
     FEE = 0.05
     sample = _pick_sample(12)
     deals = []
-    # очередь по 3 — меньше таймаутов API
+
     for i in range(0, len(sample), 3):
         chunk = sample[i : i + 3]
         results = await asyncio.gather(*[_fetch_lots_hist(region, it) for it in chunk])
@@ -461,49 +479,77 @@ async def get_deals(
                 continue
             lots = lots_data.get("lots") or []
             hist = hist_data.get("prices") or []
-            units = [lot_unit_price(l) for l in lots]
-            units = [u for u in units if u]
-            if not units:
-                continue
-            min_lot = min(units)
-            hist_units = sorted(
-                (h["price"] / (h.get("amount") or 1))
-                for h in hist
-                if h.get("price") and h["price"] > 0
-            )
-            if len(hist_units) < 2:
-                continue
-            lo = max(0, len(hist_units) // 10)
-            hi = max(lo + 1, len(hist_units) - lo)
-            core = hist_units[lo:hi] or hist_units
-            med = core[len(core) // 2]
-            if med <= 0:
-                continue
-            # показываем даже небольшую скидку / или просто дешёвые к медиане
-            sell_net = med * (1 - FEE)
-            profit = sell_net - min_lot
-            pct = (profit / min_lot * 100) if min_lot else 0
-            if min_lot >= med:
-                # не «выгода», но можно показать как 0 — пропускаем
-                continue
-            if pct < 2:
-                continue
-            deals.append(
-                {
-                    "item": pack_item(it),
-                    "min_price": round(min_lot),
-                    "median": round(med),
-                    "profit": round(max(profit, 0)),
-                    "discount": round(pct, 1),
-                    "lots": lots_data.get("total") or len(lots),
-                    "sold_day": round(len(hist_units) / 2.0, 1),
-                }
-            )
+
+            # group history prices by qlt
+            hist_by: dict = {}
+            for h in hist:
+                if not h.get("price") or h["price"] <= 0:
+                    continue
+                q = _qlt(h)
+                key = q if q is not None else -1
+                hist_by.setdefault(key, []).append(h["price"] / (h.get("amount") or 1))
+
+            # group lots by qlt
+            lots_by: dict = {}
+            for l in lots:
+                u = lot_unit_price(l)
+                if not u:
+                    continue
+                q = _qlt(l)
+                key = q if q is not None else -1
+                lots_by.setdefault(key, []).append(u)
+
+            for key, units in lots_by.items():
+                hunits = hist_by.get(key) or []
+                # fallback: if no same-rarity history, skip (не мешаем редкости)
+                if len(hunits) < 2:
+                    continue
+                hunits = sorted(hunits)
+                lo = max(0, len(hunits) // 10)
+                hi = max(lo + 1, len(hunits) - lo)
+                core = hunits[lo:hi] or hunits
+                med = core[len(core) // 2]
+                min_lot = min(units)
+                if med <= 0 or min_lot >= med:
+                    continue
+                sell_net = med * (1 - FEE)
+                profit = sell_net - min_lot
+                pct = profit / min_lot * 100
+                if pct < 3 or pct > 80:
+                    # отсекаем мусорные 4000%
+                    continue
+                if min_lot < 500:
+                    continue
+                qlt_label = QLT_NAME.get(key) if key >= 0 else None
+                deals.append(
+                    {
+                        "item": pack_item(it),
+                        "min_price": round(min_lot),
+                        "median": round(med),
+                        "profit": round(profit),
+                        "discount": round(pct, 1),
+                        "lots": len(units),
+                        "sold_day": round(len(hunits) / 2.0, 1),
+                        "qlt": key if key >= 0 else None,
+                        "rarity": qlt_label,
+                    }
+                )
+
     deals.sort(key=lambda d: d["discount"], reverse=True)
+    # unique by item+rarity keep best
+    seen = set()
+    uniq = []
+    for d in deals:
+        k = ((d.get("item") or {}).get("id"), d.get("qlt"))
+        if k in seen:
+            continue
+        seen.add(k)
+        uniq.append(d)
+
     _DEALS_CACHE["ts"] = time.time()
-    _DEALS_CACHE["data"] = deals
+    _DEALS_CACHE["data"] = uniq
     _DEALS_CACHE["region"] = region
-    return {"region": region, "deals": deals[:limit], "fee": FEE, "cached": False}
+    return {"region": region, "deals": uniq[:limit], "fee": FEE, "cached": False}
 
 
 @app.get("/api/feed")
@@ -542,34 +588,26 @@ async def market_feed(region: str = Query("RU")):
 
     for i in range(0, len(sample), 3):
         chunk = sample[i : i + 3]
-
-        async def only_lots(it):
-            try:
-                data = await asyncio.wait_for(
-                    api_get(
-                        f"/{region}/auction/{it['id']}/lots",
-                        params={"limit": 12, "offset": 0, "sort": "buyout_price", "order": "asc"},
-                    ),
-                    timeout=12.0,
-                )
-                return it, data
-            except Exception:
-                return it, None
-
-        results = await asyncio.gather(*[only_lots(it) for it in chunk])
-        for it, data in results:
-            if not data:
+        results = await asyncio.gather(*[_fetch_lots_hist(region, it) for it in chunk])
+        for it, lots_data, hist_data in results:
+            if not lots_data:
                 continue
-            lots = data.get("lots") or []
-            total = data.get("total") or len(lots)
+            lots = lots_data.get("lots") or []
+            hist = (hist_data or {}).get("prices") or []
+            total = lots_data.get("total") or len(lots)
             packed = pack_item(it)
-            if total >= 3:
-                liquid.append({"item": packed, "lots": total})
+
+            # ликвидность = продаж в выборке истории / грубо за сутки
+            sold_day = round(len(hist) / 1.5, 1) if hist else 0
+            if sold_day >= 1:
+                liquid.append({"item": packed, "lots": total, "sold_day": sold_day})
+
             for l in lots:
                 unit = lot_unit_price(l)
                 if not unit:
                     continue
                 amount = l.get("amount") or 1
+                # стак: amount>1 ИЛИ несколько штук в лоте
                 price = unit * amount
                 row = {
                     "item": packed,
@@ -582,14 +620,19 @@ async def market_feed(region: str = Query("RU")):
                 }
                 ending.append(row)
                 newest.append(row)
-                if amount > 1:
+                if amount >= 2:
                     stacks.append(row)
+
+            # если стаков мало — лоты с низкой ценой за шт при total>1 тоже
+            if not any((l.get("amount") or 1) >= 2 for l in lots):
+                # иногда amount=1 но продают пачками через несколько лотов — пропускаем
+                pass
 
     ending = [r for r in ending if parse_t(r.get("endTime")) > now_ts]
     ending.sort(key=lambda r: parse_t(r.get("endTime")))
     newest.sort(key=lambda r: parse_t(r.get("startTime")), reverse=True)
     stacks.sort(key=lambda r: r["unit"])
-    liquid.sort(key=lambda x: x["lots"], reverse=True)
+    liquid.sort(key=lambda x: x.get("sold_day") or 0, reverse=True)
 
     _FEED_CACHE.update(
         {
@@ -597,7 +640,7 @@ async def market_feed(region: str = Query("RU")):
             "region": region,
             "ending": ending[:25],
             "newest": newest[:25],
-            "stacks": stacks[:20],
+            "stacks": stacks[:25],
             "liquid": liquid[:15],
         }
     )
@@ -657,9 +700,13 @@ async def _notify_deals_loop():
                 lines = ["<b>Выгодные лоты</b> (≥{:.0f}%)".format(min_pct)]
                 for d in hits:
                     name = (d.get("item") or {}).get("name") or "?"
+                    rar = d.get("rarity") or ""
                     lines.append(
-                        "• {name}: лот {lot} · +{pct}%".format(
-                            name=name, lot=d.get("min_price"), pct=d.get("discount")
+                        "• {name}{rar}: лот {lot} · +{pct}%".format(
+                            name=name,
+                            rar=(" [" + rar + "]") if rar else "",
+                            lot=d.get("min_price"),
+                            pct=d.get("discount"),
                         )
                     )
                 try:
