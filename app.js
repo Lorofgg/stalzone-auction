@@ -10,6 +10,26 @@ if (tg) {
 
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => document.querySelectorAll(s);
+
+function switchView(v) {
+  try {
+    $$('.app-tab, .nav-item').forEach(b => {
+      b.classList.toggle('active', b.dataset.view === v);
+    });
+    $('#viewHome')?.classList.toggle('hidden', v !== 'home');
+    $('#viewMarket')?.classList.toggle('hidden', v !== 'market');
+    $('#viewProfile')?.classList.toggle('hidden', v !== 'profile');
+    $('#menuBtn')?.classList.toggle('hidden', v === 'home' || v === 'profile');
+    if (v === 'home') {
+      try { closeMenu(); } catch {}
+      loadHome();
+    }
+    if (v === 'profile') {
+      try { refreshProfile(); } catch {}
+    }
+  } catch (e) { console.error('switchView', e); }
+}
+
 const ICON_BASE = 'https://raw.githubusercontent.com/EXBO-Studio/stalzone-database/main/ru';
 
 /* ---- premium access ---- */
@@ -82,7 +102,7 @@ let activeCategory = '';
 let catalogOffset = 0, catalogTotal = 0;
 let chartRange = 'week';
 
-const searchInput = $('#searchInput');
+const searchInput = $('#search');
 const regionSelect = $('#regionSelect');
 const fRarity = $('#fRarity');
 const fUpg = $('#fUpg');
@@ -96,24 +116,10 @@ fetch('/api/status').then(r => r.json()).then(d => {
 
 /* ---- app tabs ---- */
 $$('.app-tab').forEach(btn => {
-  btn.addEventListener('click', () => {
-    switchView(btn.dataset.view); return;
-    $$('.app-tab').forEach(b => b.classList.remove('active'));
-    btn.classList.add('active');
-    const v = btn.dataset.view;
-    $('#viewHome')?.classList.toggle('hidden', v !== 'home');
-    $('#viewProfile')?.classList.toggle('hidden', v !== 'profile');
-    $('#viewMarket')?.classList.toggle('hidden', v !== 'market');
-    // меню категорий только на Рынке
-    $('#menuBtn')?.classList.toggle('hidden', v === 'home' || v === 'profile');
-    if (v === 'home') {
-      closeMenu();
-      loadDeals();
-    }
-  });
+  btn.addEventListener('click', () => switchView(btn.dataset.view));
 });
 // старт на главной — меню скрыто
-$('#menuBtn').classList.add('hidden');
+$('#menuBtn')?.classList.add('hidden');
 
 /* ---- home deals + feed + alerts + favs ---- */
 let _allDeals = [];
@@ -156,7 +162,7 @@ function openItemFromHome(item) {
   $$('.app-tab').forEach(b => b.classList.toggle('active', b.dataset.view === 'market'));
   $('#viewHome').classList.add('hidden');
   $('#viewMarket').classList.remove('hidden');
-  $('#menuBtn').classList.remove('hidden');
+  $('#menuBtn')?.classList.remove('hidden');
   selectItem(item);
   updateFavSearchBtn();
 }
@@ -369,11 +375,11 @@ $('#homeSearch')?.addEventListener('keydown', e => {
 loadHome();
 
 /* ---- menu / categories ---- */
-function openMenu() { $('#sideMenu').classList.remove('hidden'); }
-function closeMenu() { $('#sideMenu').classList.add('hidden'); }
-$('#menuBtn').addEventListener('click', openMenu);
-$('#sideClose').addEventListener('click', closeMenu);
-$('#sideBackdrop').addEventListener('click', closeMenu);
+function openMenu() { $('#sideMenu')?.classList.remove('hidden'); }
+function closeMenu() { $('#sideMenu')?.classList.add('hidden'); }
+$('#menuBtn')?.addEventListener('click', openMenu);
+$('#sideClose')?.addEventListener('click', closeMenu);
+$('#sideBackdrop')?.addEventListener('click', closeMenu);
 
 async function loadCategories() {
   try {
@@ -442,7 +448,7 @@ async function browseCatalog() {
 loadCategories();
 
 /* ---- filters toggle ---- */
-$('#filtersToggle').addEventListener('click', () => {
+$('#filtersToggle')?.addEventListener('click', () => {
   const p = $('#filtersPanel');
   const open = p.classList.toggle('hidden');
   $('#filtersArrow').textContent = open ? '▼' : '▲';
@@ -459,17 +465,17 @@ function updatePctLabel() {
   if (tv) tv.textContent = hi + '%';
 }
 
-$('#filtersReset').addEventListener('click', () => {
-  fRarity.value = '';
-  fUpg.value = '';
-  fPctFrom.value = 85;
-  fPctTo.value = 175;
+$('#filtersReset')?.addEventListener('click', () => {
+  if (fRarity) fRarity.value = '';
+  if (fUpg) fUpg.value = '';
+  if (fPctFrom) fPctFrom.value = 85;
+  if (fPctTo) fPctTo.value = 175;
   updatePctLabel();
   applySort();
 });
-[fRarity, fUpg].forEach(el => el.addEventListener('change', applySort));
+[fRarity, fUpg].forEach(el => el?.addEventListener('change', applySort));
 [fPctFrom, fPctTo].forEach(el => {
-  el.addEventListener('input', () => {
+  el?.addEventListener('input', () => {
     // не даём from > to визуально — меняем местами при фильтре
     updatePctLabel();
     applySort();
@@ -761,7 +767,7 @@ function renderHistory() {
 }
 
 function applySort() { renderLots(); renderHistory(); }
-$('#sortSelect').addEventListener('change', applySort);
+$('#sortSelect')?.addEventListener('change', applySort);
 
 function updateLotsPager() {
   const pages = Math.max(1, Math.ceil((lotsTotal || rawLots.length) / PAGE_SIZE));
@@ -825,10 +831,10 @@ async function fetchHistPage(page) {
   finally { showLoading(false); }
 }
 
-$('#lotsPrev').addEventListener('click', () => { if (lotsPage > 0) fetchLotsPage(lotsPage - 1); });
-$('#lotsNext').addEventListener('click', () => fetchLotsPage(lotsPage + 1));
-$('#histPrev').addEventListener('click', () => { if (histPage > 0) fetchHistPage(histPage - 1); });
-$('#histNext').addEventListener('click', () => fetchHistPage(histPage + 1));
+$('#lotsPrev')?.addEventListener('click', () => { if (lotsPage > 0) fetchLotsPage(lotsPage - 1); });
+$('#lotsNext')?.addEventListener('click', () => fetchLotsPage(lotsPage + 1));
+$('#histPrev')?.addEventListener('click', () => { if (histPage > 0) fetchHistPage(histPage - 1); });
+$('#histNext')?.addEventListener('click', () => fetchHistPage(histPage + 1));
 
 /* ---- chart ---- */
 $$('.range-btn').forEach(btn => {
@@ -1079,7 +1085,7 @@ async function selectItem(item) {
 }
 
 async function doSearch() {
-  const q = searchInput.value.trim();
+  const q = (searchInput?.value || '').trim();
   if (!q) { catalogOffset = 0; await browseCatalog(); return; }
   showLoading(true);
   $('#results').classList.add('hidden');
@@ -1100,8 +1106,8 @@ async function doSearch() {
   } catch (e) { showError(e.message); showLoading(false); }
 }
 
-$('#searchBtn').addEventListener('click', doSearch);
-searchInput.addEventListener('keydown', e => { if (e.key === 'Enter') doSearch(); });
+$('#searchBtn')?.addEventListener('click', doSearch);
+searchInput?.addEventListener('keydown', e => { if (e.key === 'Enter') doSearch(); });
 
 
 /* ---- profile + in-app Stars ---- */
@@ -1195,21 +1201,8 @@ $('#paywallToProfile')?.addEventListener('click', () => switchView('profile'));
 
 
 /* bottom navigation */
-function switchView(v) {
-  $$('.app-tab, .nav-item').forEach(b => {
-    b.classList.toggle('active', b.dataset.view === v);
-  });
-  $('#viewHome')?.classList.toggle('hidden', v !== 'home');
-  $('#viewMarket')?.classList.toggle('hidden', v !== 'market');
-  $('#viewProfile')?.classList.toggle('hidden', v !== 'profile');
-  $('#menuBtn')?.classList.toggle('hidden', v === 'home' || v === 'profile');
-  if (v === 'home') loadHome();
-  if (v === 'profile') refreshProfile();
-}
+/* switchView defined early */
 $$('.nav-item').forEach(btn => {
-  btn.addEventListener('click', () => switchView(btn.dataset.view));
-});
-$$('.app-tab').forEach(btn => {
   btn.addEventListener('click', () => switchView(btn.dataset.view));
 });
 
@@ -1310,7 +1303,7 @@ async function loadDeals() {
     load.textContent = 'Считаем выгоду…';
   }
   try {
-    const region = $('#region')?.value || 'RU';
+    const region = $('#regionSelect')?.value || 'RU';
     const uid = tgUid();
     const r = await fetch(`/api/deals?region=${region}&limit=15${uid ? '&user_id='+uid : ''}`);
     const d = await r.json();
@@ -1328,7 +1321,7 @@ async function loadDeals() {
 
 async function loadFeed() {
   try {
-    const region = $('#region')?.value || 'RU';
+    const region = $('#regionSelect')?.value || 'RU';
     const uid = tgUid();
     const r = await fetch(`/api/feed?region=${region}${uid ? '&user_id='+uid : ''}`);
     const d = await r.json();
@@ -1357,4 +1350,33 @@ $$('#feedTabs .feed-tab').forEach(btn => {
 $('#minProfit')?.addEventListener('input', () => {
   if ($('#minProfitVal')) $('#minProfitVal').textContent = $('#minProfit').value + '%';
   if (activeFeed === 'deals') renderFeedList();
+});
+
+/* nav-click-delegate */
+document.addEventListener('click', (e) => {
+  const nav = e.target.closest('.nav-item, .app-tab');
+  if (nav && nav.dataset.view) {
+    e.preventDefault();
+    switchView(nav.dataset.view);
+    return;
+  }
+  const ftab = e.target.closest('.feed-tab');
+  if (ftab && ftab.dataset.feed) {
+    $$('#feedTabs .feed-tab').forEach(b => b.classList.remove('active'));
+    ftab.classList.add('active');
+    activeFeed = ftab.dataset.feed;
+    $('#dealsControls')?.classList.toggle('hidden', activeFeed !== 'deals');
+    if (typeof renderFeedList === 'function') renderFeedList();
+    if (activeFeed === 'deals' && !(homeCache.deals||[]).length) loadDeals();
+    if (activeFeed !== 'deals' && !(homeCache[activeFeed]||[]).length) loadFeed();
+    return;
+  }
+});
+
+document.addEventListener('click', (e) => {
+  const planBtn = e.target.closest('.plan-btn, #paywallBuyWeek, #paywallBuyMonth');
+  if (planBtn && (planBtn.dataset.plan || planBtn.id.includes('paywallBuy'))) {
+    const plan = planBtn.dataset.plan || (planBtn.id === 'paywallBuyMonth' ? 'month' : 'week');
+    if (typeof buyPlan === 'function') buyPlan(plan);
+  }
 });
