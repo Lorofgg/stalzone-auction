@@ -64,7 +64,7 @@ CATEGORY_META = [
     {"id": "containers", "name": "Контейнеры и рюкзаки", "icon": "▣"},
     {"id": "bullet", "name": "Патроны", "icon": "•"},
     {"id": "consumable", "name": "Расходники", "icon": "◇"},
-    {"id": "resources", "name": "Ресурсы", "icon": "⬡"},
+    {"id": "resources", "name": "Материалы", "icon": "⬡"},
     {"id": "skins", "name": "Облики", "icon": "◐"},
     {"id": "device", "name": "Устройства", "icon": "⚡"},
     {"id": "other", "name": "Прочее", "icon": "…"},
@@ -141,7 +141,8 @@ async def load_item_index() -> None:
                     "талон", "маяч", "запис", "семеч", "кулек", "срачник",
                     "проволок", "процессор", "дрожж", "плазм", "сыворот",
                     "эссенц", "катализ", "рассол", "ромашк", "часть ",
-                    "деталь", "ящик с ресурс",
+                    "деталь", "ящик с ресурс", "протоарт", "прото ",
+                    "аномал",
                 )
                 skin_kw = ("краска", "камуфляж", "облик", "скин", "группы", "новогодн")
                 if "skin" in path_l or "skins" in path_l:
@@ -152,6 +153,8 @@ async def load_item_index() -> None:
                     k in name_l for k in ("групп", "хранитель", "танк", "разведчик", "идущий")
                 ):
                     top = "skins"
+                elif "прото" in name_l or "proto" in path_l:
+                    top = "resources"  # протоартефакты — материалы заточки, в Ресурсах
                 elif any(k in name_l for k in resource_kw):
                     top = "resources"
                 elif name_ru.startswith("item.") or "brt." in name_l:
@@ -160,6 +163,26 @@ async def load_item_index() -> None:
                     top = "other"
             else:
                 top = raw_top
+            # Бартерный мусор — не на аукционе / не для перекупа
+            junk = (
+                "семеч", "кулек", "срачник", "расписка", "талон на", "жетон ",
+                "запис", "обрывок", "фантики", "этикетк", "наклейк",
+                "пустышк", "хлам", "мусор", "тряпк", "окурок", "крышка от",
+                "болт ", "гайк", "ржав", "битый", "битое",
+            )
+            # Материалы, которыми реально торгуют
+            trade_mat = (
+                "плазм", "прото", "катализ", "эссенц", "сыворот", "энерг",
+                "батаре", "артефакт", "инструмент", "ремонт", "модуль",
+                "обвес", "патрон", "гранат", "аптеч", "еда", "вода",
+                "контейнер", "рюкзак", "броня", "оруж",
+            )
+            if any(j in name_l for j in junk) and not any(t in name_l for t in trade_mat):
+                continue
+            # item.* ключи без нормального имени — обычно бартер/служебное
+            if name_ru.startswith("item.") or name_ru.startswith("brt."):
+                continue
+
             items.append(
                 {
                     "id": item_id,
@@ -232,7 +255,7 @@ async def status():
 @app.get("/api/categories")
 async def list_categories():
     # Бартер/ресурсы не показываем в меню — мусор для перекупа
-    HIDDEN = {"resources"}
+    HIDDEN = set()  # ресурсы снова в меню (плазма, протоарты)
     counts: dict[str, int] = {}
     for it in ITEM_INDEX:
         top = it.get("top") or "other"
@@ -267,9 +290,8 @@ async def search_items(
     pool = ITEM_INDEX
     if cat:
         pool = [it for it in ITEM_INDEX if (it.get("top") or "").lower() == cat]
-    else:
-        # по умолчанию без бартера/ресурсов
-        pool = [it for it in ITEM_INDEX if (it.get("top") or "") != "resources"]
+    # При текстовом поиске — ВСЕ предметы (плазма, протоарты, бартер)
+    # Без запроса и без категории — тоже полный индекс (ресурсы снова видны)
 
     if not q_lower:
         slice_ = pool[offset : offset + limit]
@@ -286,6 +308,7 @@ async def search_items(
         if it["id"].lower() == q_lower:
             results.append(pack_item(it))
             break
+    # точное / подстрока в названии
     for it in pool:
         if q_lower in it["name_l"]:
             if any(r["id"] == it["id"] for r in results):
@@ -293,6 +316,16 @@ async def search_items(
             results.append(pack_item(it))
             if len(results) >= limit:
                 break
+    # если мало — ещё по category path (proto, plasma и т.п.)
+    if len(results) < limit:
+        for it in pool:
+            catp = (it.get("category") or "").lower()
+            if q_lower in catp or q_lower in it["id"].lower():
+                if any(r["id"] == it["id"] for r in results):
+                    continue
+                results.append(pack_item(it))
+                if len(results) >= limit:
+                    break
 
     if not results and not cat and q_raw:
         results.append(
