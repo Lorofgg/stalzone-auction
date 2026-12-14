@@ -130,9 +130,9 @@
       </div>
 
       <div class="search-box">
-        <button type="button" id="favSearchBtn" class="fav-search-btn" title="В избранное">☆</button>
-        <input type="text" id="searchInput" placeholder="Название предмета..." autocomplete="off" />
-        <button id="searchBtn">Найти</button>
+        <button type="button" id="favSearchBtn" class="fav-search-btn hidden" title="В избранное">☆</button>
+        <input id="search" type="search" placeholder="Название предмета..." autocomplete="off" />
+        <button type="button" id="searchBtn" class="btn-primary">Найти</button>
       </div>
 
       <div class="region-select">
@@ -276,7 +276,7 @@
           </div>
         </div>
         <div class="profile-status" id="profileStatus">Загрузка…</div>
-        <div class="profile-plans">
+        <div class="profile-plans profile-actions">
           <button type="button" class="plan-btn" data-plan="week">
             <span class="plan-title">7 дней</span>
             <span class="plan-price">50 ⭐</span>
@@ -286,7 +286,7 @@
             <span class="plan-price">150 ⭐</span>
           </button>
         </div>
-        <p class="home-hint">Оплата Telegram Stars прямо в приложении. Рынок всегда бесплатный.</p>
+        <p class="home-hint">⭐ Stars в приложении · Рынок бесплатно</p>
         <button type="button" id="profileRefresh" class="btn-ghost">Обновить статус</button>
 
         <div id="adminPanel" class="admin-panel hidden">

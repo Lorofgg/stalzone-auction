@@ -33,6 +33,7 @@ async function checkAccess() {
   }
   try {
     const r = await fetch('/api/access?user_id=' + uid);
+    if (!r.ok) throw new Error('access ' + r.status);
     const d = await r.json();
     isPremium = !!d.premium;
     window.isAdmin = !!d.admin;
@@ -228,11 +229,11 @@ async function loadDeals() {
   if (!list) return;
   list.classList.add('deals-h');
   list.innerHTML = '';
-  load?.classList.remove('hidden');
+  if (load) { load.classList.remove('hidden'); load.textContent = 'Считаем выгодные…'; }
   err?.classList.add('hidden');
   try {
     const region = regionSelect?.value || 'RU';
-    const uid = tgUid(); const r = await fetch(`/api/deals?region=${region}&limit=25${uid ? '&user_id='+uid : ''}`);
+    const uid = tgUid(); const r = await fetch(`/api/deals?region=${region}&limit=15${uid ? '&user_id='+uid : ''}`);
     if (!r.ok) throw new Error('Не удалось загрузить');
     const d = await r.json();
     load?.classList.add('hidden');
@@ -318,12 +319,13 @@ async function syncAlerts() {
 async function loadHome() {
   const ok = await checkAccess();
   renderFavs();
-  // даже без подписки грузим (или заглушки) — контент под блюром
   if (!ok) {
     showLockedPlaceholders();
     return;
   }
-  await Promise.all([loadDeals(), loadFeed()]);
+  // сначала быстрые ленты, выгодные — фоном
+  loadFeed().catch(console.error);
+  loadDeals().catch(console.error);
   const id = tgUserId();
   if (id) {
     try {
@@ -1148,7 +1150,15 @@ async function refreshProfile() {
     const name = user ? [user.first_name, user.last_name].filter(Boolean).join(' ') : 'Гость';
     $('#profileName').textContent = name;
     $('#profileId').textContent = uid ? 'ID ' + uid : 'Не в Telegram';
-    $('#profileAvatar').textContent = (name || '?')[0].toUpperCase();
+    const av = $('#profileAvatar');
+    if (av) {
+      const photo = user?.photo_url;
+      if (photo) {
+        av.innerHTML = '<img src="' + photo + '" alt="" />';
+      } else {
+        av.textContent = (name || '?')[0].toUpperCase();
+      }
+    }
   }
   const st = $('#profileStatus');
   if (!uid) {
@@ -1176,7 +1186,7 @@ async function refreshProfile() {
     const wall = $('#paywall');
     if (wall) wall.classList.toggle('hidden', isPremium);
   } catch (e) {
-    if (st) st.textContent = 'Ошибка статуса';
+    if (st) st.textContent = 'Ошибка статуса (сеть/сервер). Обнови позже.';
   }
 }
 

@@ -469,7 +469,7 @@ async def _fetch_lots_hist(region: str, it: dict):
                 ),
                 api_get(
                     f"/{region}/auction/{it['id']}/history",
-                    params={"limit": 80, "offset": 0},
+                    params={"limit": 40, "offset": 0},
                 ),
             ),
             timeout=14.0,
@@ -510,7 +510,7 @@ async def get_deals(
         return {"region": region, "deals": (_DEALS_CACHE["data"] or [])[:limit], "fee": 0.05, "cached": True}
 
     FEE = 0.05
-    sample = _pick_sample(12)
+    sample = _pick_sample(8)
     deals = []
 
     for i in range(0, len(sample), 3):
@@ -630,7 +630,7 @@ async def market_feed(
             "items_total": len(ITEM_INDEX),
         }
 
-    sample = _pick_sample(12)
+    sample = _pick_sample(8)
     ending, newest, stacks, liquid = [], [], [], []
 
     def parse_t(s):
