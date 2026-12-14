@@ -571,7 +571,7 @@ async def get_deals(
                         "profit": round(profit),
                         "discount": round(pct, 1),
                         "lots": len(units),
-                        "sold_day": round(len(hunits) / 2.0, 1),
+                        "sold_day": round(len(hunits) / max(1.0, 2.0), 1),
                         "qlt": key if key >= 0 else None,
                         "rarity": qlt_label,
                     }
@@ -672,7 +672,7 @@ async def market_feed(
                     sold_day = round(len(times) / days, 1)
                 elif times:
                     sold_day = float(len(times))
-            if sold_day >= 0.5:
+            if sold_day >= 15:
                 liquid.append({"item": packed, "lots": total, "sold_day": sold_day})
 
             for l in lots:
