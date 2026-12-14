@@ -17,6 +17,9 @@ from aiogram.types import (
     InlineKeyboardMarkup,
     InlineKeyboardButton,
     Update,
+    LabeledPrice,
+    PreCheckoutQuery,
+    Message,
 )
 from aiogram.client.default import DefaultBotProperties
 from aiogram.enums import ParseMode
@@ -490,9 +493,13 @@ def _qlt(obj: dict):
 async def get_deals(
     region: str = Query("RU"),
     limit: int = Query(25, ge=1, le=40),
+    user_id: int | None = Query(None),
 ):
-    """Выгода только внутри одной редкости (qlt)."""
+    """Выгода только внутри одной редкости (qlt). Premium-only."""
     import asyncio, time
+
+    if user_id is not None and not get_sub(user_id):
+        return {"region": region, "deals": [], "fee": 0.05, "cached": False, "premium_required": True}
 
     now = time.time()
     if (
@@ -588,9 +595,24 @@ async def get_deals(
 
 
 @app.get("/api/feed")
-async def market_feed(region: str = Query("RU")):
+async def market_feed(
+    region: str = Query("RU"),
+    user_id: int | None = Query(None),
+):
     import asyncio, time
     from datetime import datetime, timezone
+
+    if user_id is not None and not get_sub(user_id):
+        return {
+            "region": region,
+            "cached": False,
+            "ending": [],
+            "newest": [],
+            "stacks": [],
+            "liquid": [],
+            "items_total": len(ITEM_INDEX),
+            "premium_required": True,
+        }
 
     now = time.time()
     if (
@@ -807,6 +829,114 @@ async def _notify_deals_loop():
 
 
 
+
+# ---------- подписки (Stars) ----------
+SUBS_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "subs.json")
+PLANS = {
+    "week": {"stars": 50, "days": 7, "title": "STALZONE — 7 дней"},
+    "month": {"stars": 150, "days": 30, "title": "STALZONE — 30 дней"},
+}
+
+
+def _load_subs() -> dict:
+    import json
+    try:
+        if os.path.exists(SUBS_FILE):
+            with open(SUBS_FILE, "r", encoding="utf-8") as f:
+                return json.load(f)
+    except Exception as e:
+        print("subs load", e)
+    return {}
+
+
+def _save_subs(data: dict) -> None:
+    import json
+    try:
+        with open(SUBS_FILE, "w", encoding="utf-8") as f:
+            json.dump(data, f, ensure_ascii=False, indent=2)
+    except Exception as e:
+        print("subs save", e)
+
+
+def get_sub(user_id) -> dict | None:
+    subs = _load_subs()
+    row = subs.get(str(user_id))
+    if not row:
+        return None
+    try:
+        until = datetime.fromisoformat(row["until"])
+        if until.tzinfo is None:
+            until = until.replace(tzinfo=timezone.utc)
+    except Exception:
+        return None
+    if until < datetime.now(timezone.utc):
+        return None
+    return {"until": until.isoformat(), "plan": row.get("plan")}
+
+
+def grant_sub(user_id: int, plan: str) -> dict:
+    cfg = PLANS.get(plan) or PLANS["week"]
+    subs = _load_subs()
+    now = datetime.now(timezone.utc)
+    existing = get_sub(user_id)
+    if existing:
+        base = datetime.fromisoformat(existing["until"])
+        if base.tzinfo is None:
+            base = base.replace(tzinfo=timezone.utc)
+        if base < now:
+            base = now
+    else:
+        base = now
+    until = base + timedelta(days=int(cfg["days"]))
+    subs[str(user_id)] = {"until": until.isoformat(), "plan": plan}
+    _save_subs(subs)
+    return {"until": until.isoformat(), "plan": plan}
+
+
+@app.get("/api/access")
+async def api_access(user_id: int = Query(...)):
+    sub = get_sub(user_id)
+    return {
+        "user_id": user_id,
+        "premium": bool(sub),
+        "until": sub["until"] if sub else None,
+        "plan": sub.get("plan") if sub else None,
+        "free_tabs": ["market"],
+        "plans": {
+            "week": {"stars": 50, "days": 7},
+            "month": {"stars": 150, "days": 30},
+        },
+    }
+
+
+@app.post("/api/invoice")
+async def create_invoice(payload: dict):
+    """Ссылка на оплату Stars для Mini App (openInvoice)."""
+    if not bot:
+        raise HTTPException(503, "Bot not configured")
+    user_id = payload.get("user_id")
+    plan = payload.get("plan") or "week"
+    if not user_id:
+        raise HTTPException(400, "user_id required")
+    cfg = PLANS.get(plan)
+    if not cfg:
+        raise HTTPException(400, "unknown plan")
+    prices = [LabeledPrice(label=cfg["title"], amount=int(cfg["stars"]))]
+    try:
+        link = await bot.create_invoice_link(
+            title=cfg["title"],
+            description="Главная, выгодные лоты и алерты STALZONE",
+            payload=f"sub:{plan}:{user_id}",
+            currency="XTR",
+            prices=prices,
+            provider_token="",
+        )
+    except Exception as e:
+        raise HTTPException(500, f"invoice error: {e}")
+    return {"ok": True, "link": link, "plan": plan, "stars": cfg["stars"]}
+
+
+
 bot = None
 dp = None
 
@@ -836,7 +966,7 @@ if BOT_TOKEN:
         await message.answer(
             "STALZONE Аукцион\n"
             "Алерты в этот чат: <b>вкл</b> (от 10% прибыли).\n"
-            "Команды: /alert_on · /alert_off · /alert_min 15",
+            "Команды: /buy · /status · /alert_on · /alert_off · /alert_min 15",
             reply_markup=kb,
         )
 
@@ -867,6 +997,74 @@ if BOT_TOKEN:
         sub["on"] = True
         _ALERT_SUBS[message.chat.id] = sub
         await message.answer("Минимум прибыли для алерта: {:.0f}%.".format(val))
+
+    @dp.message(Command("buy"))
+    async def cmd_buy(message: types.Message):
+        kb = InlineKeyboardMarkup(
+            inline_keyboard=[
+                [InlineKeyboardButton(text="7 дней — 50 ⭐", callback_data="buy:week")],
+                [InlineKeyboardButton(text="30 дней — 150 ⭐", callback_data="buy:month")],
+            ]
+        )
+        status = get_sub(message.from_user.id)
+        extra = ""
+        if status:
+            extra = f"\n\nСейчас активно до <code>{status['until'][:16]}</code>"
+        await message.answer(
+            "<b>Подписка STALZONE</b>\n"
+            "Бесплатно: вкладка <b>Рынок</b>\n"
+            "По подписке: Главная, выгодные лоты, ленты, алерты."
+            + extra,
+            reply_markup=kb,
+        )
+
+    @dp.message(Command("status"))
+    async def cmd_status(message: types.Message):
+        st = get_sub(message.from_user.id)
+        if st:
+            await message.answer(
+                f"Подписка активна до <code>{st['until']}</code> (план: {st.get('plan')})"
+            )
+        else:
+            await message.answer("Подписки нет. /buy — купить за Stars.")
+
+    @dp.callback_query(lambda c: c.data and c.data.startswith("buy:"))
+    async def cb_buy(query: types.CallbackQuery):
+        plan = query.data.split(":", 1)[1]
+        cfg = PLANS.get(plan)
+        if not cfg:
+            await query.answer("Неизвестный план", show_alert=True)
+            return
+        await query.answer()
+        prices = [LabeledPrice(label=cfg["title"], amount=cfg["stars"])]
+        await bot.send_invoice(
+            chat_id=query.from_user.id,
+            title=cfg["title"],
+            description="Доступ к Главной, выгодным лотам и алертам",
+            payload=f"sub:{plan}:{query.from_user.id}",
+            currency="XTR",
+            prices=prices,
+            provider_token="",  # Stars
+        )
+
+    @dp.pre_checkout_query()
+    async def pre_checkout(query: PreCheckoutQuery):
+        await bot.answer_pre_checkout_query(query.id, ok=True)
+
+    @dp.message(lambda m: m.successful_payment is not None)
+    async def on_success_payment(message: Message):
+        sp = message.successful_payment
+        payload = sp.invoice_payload or ""
+        # sub:week:123
+        parts = payload.split(":")
+        plan = parts[1] if len(parts) >= 2 else "week"
+        uid = message.from_user.id
+        granted = grant_sub(uid, plan)
+        await message.answer(
+            f"✅ Оплата прошла!\n"
+            f"Подписка до <code>{granted['until'][:19]}</code>\n"
+            f"Открой приложение — вкладка Главная разблокирована."
+        )
 
 
 @app.post("/webhook")

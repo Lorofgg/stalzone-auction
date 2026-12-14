@@ -11,6 +11,46 @@ if (tg) {
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => document.querySelectorAll(s);
 const ICON_BASE = 'https://raw.githubusercontent.com/EXBO-Studio/stalzone-database/main/ru';
+
+/* ---- premium access ---- */
+let isPremium = false;
+
+function tgUid() {
+  try {
+    return window.Telegram?.WebApp?.initDataUnsafe?.user?.id || null;
+  } catch { return null; }
+}
+
+async function checkAccess() {
+  const uid = tgUid();
+  const wall = $('#paywall');
+  if (!uid) {
+    // вне Telegram — для теста считаем free (только рынок) или premium
+    isPremium = false;
+    if (wall) wall.classList.remove('hidden');
+    return false;
+  }
+  try {
+    const r = await fetch('/api/access?user_id=' + uid);
+    const d = await r.json();
+    isPremium = !!d.premium;
+    if (wall) {
+      wall.classList.toggle('hidden', isPremium);
+      const st = $('#paywallStatus');
+      if (st && d.until) st.textContent = 'Активно до ' + d.until.slice(0, 16);
+    }
+    return isPremium;
+  } catch (e) {
+    console.error(e);
+    return false;
+  }
+}
+
+$('#paywallRefresh')?.addEventListener('click', async () => {
+  const ok = await checkAccess();
+  if (ok) loadHome();
+});
+
 const PAGE_SIZE = 100;
 
 const RANK_CLASS = {
@@ -52,10 +92,11 @@ $$('.app-tab').forEach(btn => {
     $$('.app-tab').forEach(b => b.classList.remove('active'));
     btn.classList.add('active');
     const v = btn.dataset.view;
-    $('#viewHome').classList.toggle('hidden', v !== 'home');
-    $('#viewMarket').classList.toggle('hidden', v !== 'market');
+    $('#viewHome')?.classList.toggle('hidden', v !== 'home');
+    $('#viewProfile')?.classList.toggle('hidden', v !== 'profile');
+    $('#viewMarket')?.classList.toggle('hidden', v !== 'market');
     // меню категорий только на Рынке
-    $('#menuBtn').classList.toggle('hidden', v === 'home');
+    $('#menuBtn')?.classList.toggle('hidden', v === 'home' || v === 'profile');
     if (v === 'home') {
       closeMenu();
       loadDeals();
@@ -184,7 +225,7 @@ async function loadDeals() {
   err?.classList.add('hidden');
   try {
     const region = regionSelect?.value || 'RU';
-    const r = await fetch(`/api/deals?region=${region}&limit=25`);
+    const uid = tgUid(); const r = await fetch(`/api/deals?region=${region}&limit=25${uid ? '&user_id='+uid : ''}`);
     if (!r.ok) throw new Error('Не удалось загрузить');
     const d = await r.json();
     load?.classList.add('hidden');
@@ -199,7 +240,7 @@ async function loadDeals() {
 async function loadFeed() {
   try {
     const region = regionSelect?.value || 'RU';
-    const r = await fetch(`/api/feed?region=${region}`);
+    const uid = tgUid(); const r = await fetch(`/api/feed?region=${region}${uid ? '&user_id='+uid : ''}`);
     if (!r.ok) return;
     const d = await r.json();
     const sum = $('#homeSummary');
@@ -268,7 +309,13 @@ async function syncAlerts() {
 }
 
 async function loadHome() {
+  const ok = await checkAccess();
   renderFavs();
+  if (!ok) {
+    const list = $('#dealsList');
+    if (list) list.innerHTML = '';
+    return;
+  }
   await Promise.all([loadDeals(), loadFeed()]);
   const id = tgUserId();
   if (id) {
@@ -1049,3 +1096,87 @@ async function doSearch() {
 
 $('#searchBtn').addEventListener('click', doSearch);
 searchInput.addEventListener('keydown', e => { if (e.key === 'Enter') doSearch(); });
+
+
+/* ---- profile + in-app Stars ---- */
+async function buyPlan(plan) {
+  const uid = tgUid();
+  if (!uid) {
+    alert('Открой приложение из Telegram-бота');
+    return;
+  }
+  if (!window.Telegram?.WebApp?.openInvoice) {
+    alert('Оплата только внутри Telegram');
+    return;
+  }
+  try {
+    const r = await fetch('/api/invoice', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ user_id: uid, plan }),
+    });
+    const d = await r.json();
+    if (!r.ok || !d.link) throw new Error(d.detail || 'Не удалось создать счёт');
+    window.Telegram.WebApp.openInvoice(d.link, async (status) => {
+      if (status === 'paid') {
+        // webhook выдаст подписку; чуть подождём и обновим
+        setTimeout(async () => {
+          await checkAccess();
+          await refreshProfile();
+          if (isPremium) loadHome();
+        }, 800);
+      } else if (status === 'failed') {
+        alert('Оплата не прошла');
+      }
+    });
+  } catch (e) {
+    alert(e.message || String(e));
+  }
+}
+
+async function refreshProfile() {
+  const uid = tgUid();
+  const user = window.Telegram?.WebApp?.initDataUnsafe?.user;
+  if ($('#profileName')) {
+    const name = user ? [user.first_name, user.last_name].filter(Boolean).join(' ') : 'Гость';
+    $('#profileName').textContent = name;
+    $('#profileId').textContent = uid ? 'ID ' + uid : 'Не в Telegram';
+    $('#profileAvatar').textContent = (name || '?')[0].toUpperCase();
+  }
+  const st = $('#profileStatus');
+  if (!uid) {
+    if (st) st.textContent = 'Открой из бота, чтобы купить подписку';
+    return;
+  }
+  try {
+    const r = await fetch('/api/access?user_id=' + uid);
+    const d = await r.json();
+    isPremium = !!d.premium;
+    if (st) {
+      if (d.premium) {
+        st.innerHTML = '✅ Подписка до <b>' + (d.until || '').slice(0, 16).replace('T', ' ') + '</b>';
+        st.classList.add('ok');
+      } else {
+        st.textContent = 'Подписки нет — Рынок бесплатный, Главная по подписке';
+        st.classList.remove('ok');
+      }
+    }
+    const wall = $('#paywall');
+    if (wall) wall.classList.toggle('hidden', isPremium);
+  } catch (e) {
+    if (st) st.textContent = 'Ошибка статуса';
+  }
+}
+
+document.querySelectorAll('.plan-btn, #paywallBuyWeek, #paywallBuyMonth').forEach(btn => {
+  btn.addEventListener('click', () => buyPlan(btn.dataset.plan || 'week'));
+});
+$('#profileRefresh')?.addEventListener('click', refreshProfile);
+$('#paywallToProfile')?.addEventListener('click', () => {
+  $$('.app-tab').forEach(b => b.classList.toggle('active', b.dataset.view === 'profile'));
+  $('#viewHome')?.classList.add('hidden');
+  $('#viewMarket')?.classList.add('hidden');
+  $('#viewProfile')?.classList.remove('hidden');
+  $('#menuBtn')?.classList.add('hidden');
+  refreshProfile();
+});
