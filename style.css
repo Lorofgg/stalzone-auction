@@ -786,3 +786,200 @@ button, .btn-ghost, .btn-primary, .filters-reset, .range-btn {
   align-items: center;
   gap: 8px;
 }
+
+/* ===== redesign layout ===== */
+.app {
+  padding-bottom: 72px !important;
+  max-width: 480px;
+  margin: 0 auto;
+}
+header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.bottom-nav {
+  position: fixed;
+  left: 0; right: 0; bottom: 0;
+  z-index: 100;
+  display: flex;
+  background: rgba(18,18,22,0.96);
+  border-top: 1px solid var(--border);
+  padding: 6px 8px calc(6px + env(safe-area-inset-bottom));
+  backdrop-filter: blur(12px);
+}
+.nav-item {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  background: transparent !important;
+  border: none !important;
+  color: var(--muted) !important;
+  padding: 6px 4px !important;
+  font-size: 0.7rem;
+}
+.nav-item.active {
+  color: var(--accent) !important;
+}
+.nav-ic { font-size: 1.15rem; line-height: 1.2; }
+.nav-tx { font-weight: 600; }
+
+/* market toolbar */
+.market-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin: 8px 0 10px;
+}
+.market-toolbar .region-wrap {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+/* home: sticky refresh */
+.home-head .btn-ghost {
+  padding: 6px 10px !important;
+  font-size: 0.8rem !important;
+}
+
+/* profile blocks order */
+.profile-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.profile-plans.profile-actions {
+  order: 3;
+}
+#profileRefresh { order: 4; }
+.admin-panel { order: 5; }
+.profile-status { order: 2; }
+.profile-user { order: 1; }
+
+/* hide old top tabs if any leftover */
+.app-tabs { display: none !important; }
+
+/* ===== tracker-style home feed ===== */
+.feed-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+  position: sticky;
+  top: 0;
+  z-index: 15;
+  background: var(--bg);
+  padding: 4px 0;
+}
+.feed-tabs {
+  flex: 1;
+  display: flex;
+  gap: 4px;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+}
+.feed-tabs::-webkit-scrollbar { display: none; }
+.feed-tab {
+  flex: 0 0 auto;
+  padding: 8px 12px !important;
+  border-radius: 999px !important;
+  background: var(--card) !important;
+  border: 1px solid var(--border) !important;
+  color: var(--muted) !important;
+  font-size: 0.8rem !important;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.feed-tab.active {
+  background: var(--accent) !important;
+  border-color: var(--accent) !important;
+  color: #fff !important;
+}
+.btn-icon {
+  width: 40px; height: 40px;
+  border-radius: 10px !important;
+  background: var(--card) !important;
+  border: 1px solid var(--border) !important;
+  color: var(--text) !important;
+  font-size: 1.1rem;
+  flex: 0 0 auto;
+}
+.deals-controls {
+  margin-bottom: 10px;
+}
+.slider-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+.slider-row input[type=range] { flex: 1; }
+
+.feed-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.feed-list-h {
+  flex-direction: row;
+  overflow-x: auto;
+  gap: 8px;
+}
+.feed-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  cursor: pointer;
+}
+.feed-card:active { opacity: 0.85; }
+.feed-card .deal-icon, .feed-card .fc-icon {
+  width: 44px; height: 44px;
+  border-radius: 10px;
+  background: #111;
+  flex-shrink: 0;
+  display: flex; align-items: center; justify-content: center;
+  overflow: hidden;
+}
+.feed-card img { width: 40px; height: 40px; object-fit: contain; }
+.fc-body { flex: 1; min-width: 0; }
+.fc-name {
+  font-weight: 600;
+  font-size: 0.92rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.fc-meta {
+  font-size: 0.78rem;
+  color: var(--muted);
+  margin-top: 2px;
+}
+.fc-right {
+  text-align: right;
+  flex-shrink: 0;
+}
+.fc-price { font-weight: 700; font-size: 0.9rem; }
+.fc-badge {
+  display: inline-block;
+  margin-top: 2px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: #6ddea0;
+}
+.fc-badge.meh { color: #f5c542; }
+
+.home-fav-block { margin-top: 18px; padding-top: 12px; border-top: 1px solid var(--border); }

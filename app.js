@@ -97,6 +97,7 @@ fetch('/api/status').then(r => r.json()).then(d => {
 /* ---- app tabs ---- */
 $$('.app-tab').forEach(btn => {
   btn.addEventListener('click', () => {
+    switchView(btn.dataset.view); return;
     $$('.app-tab').forEach(b => b.classList.remove('active'));
     btn.classList.add('active');
     const v = btn.dataset.view;
@@ -323,9 +324,8 @@ async function loadHome() {
     showLockedPlaceholders();
     return;
   }
-  // сначала быстрые ленты, выгодные — фоном
-  loadFeed().catch(console.error);
-  loadDeals().catch(console.error);
+  loadFeed().then(() => { if (activeFeed !== 'deals') renderFeedList(); }).catch(console.error);
+  loadDeals().then(() => { if (activeFeed === 'deals') renderFeedList(); }).catch(console.error);
   const id = tgUserId();
   if (id) {
     try {
@@ -355,10 +355,7 @@ $('#alertToggle')?.addEventListener('change', syncAlerts);
 $('#alertMinPct')?.addEventListener('change', syncAlerts);
 
 function goMarketSearch(q) {
-  $$('.app-tab').forEach(b => b.classList.toggle('active', b.dataset.view === 'market'));
-  $('#viewHome').classList.add('hidden');
-  $('#viewMarket').classList.remove('hidden');
-  $('#menuBtn').classList.remove('hidden');
+  switchView('market');
   if ($('#search')) {
     $('#search').value = q || '';
     doSearch();
@@ -1194,11 +1191,170 @@ document.querySelectorAll('.plan-btn, #paywallBuyWeek, #paywallBuyMonth').forEac
   btn.addEventListener('click', () => buyPlan(btn.dataset.plan || 'week'));
 });
 $('#profileRefresh')?.addEventListener('click', refreshProfile);
-$('#paywallToProfile')?.addEventListener('click', () => {
-  $$('.app-tab').forEach(b => b.classList.toggle('active', b.dataset.view === 'profile'));
-  $('#viewHome')?.classList.add('hidden');
-  $('#viewMarket')?.classList.add('hidden');
-  $('#viewProfile')?.classList.remove('hidden');
-  $('#menuBtn')?.classList.add('hidden');
-  refreshProfile();
+$('#paywallToProfile')?.addEventListener('click', () => switchView('profile'));
+
+
+/* bottom navigation */
+function switchView(v) {
+  $$('.app-tab, .nav-item').forEach(b => {
+    b.classList.toggle('active', b.dataset.view === v);
+  });
+  $('#viewHome')?.classList.toggle('hidden', v !== 'home');
+  $('#viewMarket')?.classList.toggle('hidden', v !== 'market');
+  $('#viewProfile')?.classList.toggle('hidden', v !== 'profile');
+  $('#menuBtn')?.classList.toggle('hidden', v === 'home' || v === 'profile');
+  if (v === 'home') loadHome();
+  if (v === 'profile') refreshProfile();
+}
+$$('.nav-item').forEach(btn => {
+  btn.addEventListener('click', () => switchView(btn.dataset.view));
+});
+$$('.app-tab').forEach(btn => {
+  btn.addEventListener('click', () => switchView(btn.dataset.view));
+});
+
+
+/* ===== single home feed (sztracker / bazaar style) ===== */
+let homeCache = { deals: [], ending: [], newest: [], stacks: [], liquid: [] };
+let activeFeed = 'deals';
+
+function feedIconHtml(item) {
+  const icon = item?.icon || '';
+  const name = item?.name || '?';
+  if (icon) {
+    const src = icon.startsWith('http') ? icon : (ICON_BASE + '/' + icon.replace(/^\/+/, ''));
+    return `<img src="${src}" alt="" onerror="this.style.display='none'" />`;
+  }
+  return `<span class="deal-fb">${(name[0]||'?').toUpperCase()}</span>`;
+}
+
+function renderFeedList() {
+  const list = $('#homeFeedList');
+  const load = $('#dealsLoading');
+  const err = $('#dealsError');
+  if (!list) return;
+  load?.classList.add('hidden');
+  err?.classList.add('hidden');
+
+  const minP = Number($('#minProfit')?.value || 8);
+  if ($('#minProfitVal')) $('#minProfitVal').textContent = minP + '%';
+
+  let rows = [];
+  if (activeFeed === 'deals') {
+    rows = (homeCache.deals || []).filter(d => (d.profit_pct || 0) >= minP);
+  } else {
+    rows = homeCache[activeFeed] || [];
+  }
+
+  if (!rows.length) {
+    list.innerHTML = '<p class="home-hint">Пусто</p>';
+    return;
+  }
+
+  list.innerHTML = rows.map(r => {
+    const item = r.item || r;
+    const name = item.name || '—';
+    if (activeFeed === 'deals') {
+      const pct = r.profit_pct || 0;
+      return `<div class="feed-card" data-id="${item.id}">
+        <div class="fc-icon">${feedIconHtml(item)}</div>
+        <div class="fc-body"><div class="fc-name">${name}</div>
+          <div class="fc-meta">${fmt(r.price)} → ${fmt(r.median)}</div></div>
+        <div class="fc-right"><div class="fc-price">${fmt(r.price)}</div>
+          <div class="fc-badge">+${pct.toFixed(0)}%</div></div></div>`;
+    }
+    if (activeFeed === 'ending') {
+      return `<div class="feed-card" data-id="${item.id}">
+        <div class="fc-icon">${feedIconHtml(item)}</div>
+        <div class="fc-body"><div class="fc-name">${name}</div>
+          <div class="fc-meta">до ${fmtTime(r.endTime)}</div></div>
+        <div class="fc-right"><div class="fc-price">${fmt(r.price)}</div></div></div>`;
+    }
+    if (activeFeed === 'newest') {
+      return `<div class="feed-card" data-id="${item.id}">
+        <div class="fc-icon">${feedIconHtml(item)}</div>
+        <div class="fc-body"><div class="fc-name">${name}</div>
+          <div class="fc-meta">только что</div></div>
+        <div class="fc-right"><div class="fc-price">${fmt(r.price)}</div></div></div>`;
+    }
+    if (activeFeed === 'stacks') {
+      return `<div class="feed-card" data-id="${item.id}">
+        <div class="fc-icon">${feedIconHtml(item)}</div>
+        <div class="fc-body"><div class="fc-name">${name}</div>
+          <div class="fc-meta">×${r.amount} · ${fmt(r.unit)}/шт</div></div>
+        <div class="fc-right"><div class="fc-price">${fmt(r.price)}</div></div></div>`;
+    }
+    // liquid
+    return `<div class="feed-card" data-id="${item.id}">
+      <div class="fc-icon">${feedIconHtml(item)}</div>
+      <div class="fc-body"><div class="fc-name">${name}</div>
+        <div class="fc-meta">~${r.sold_day} прод./день</div></div>
+      <div class="fc-right"><div class="fc-badge meh">ликвид</div></div></div>`;
+  }).join('');
+
+  list.querySelectorAll('.feed-card').forEach(card => {
+    card.addEventListener('click', () => {
+      const id = card.dataset.id;
+      const pack = rows.find(x => (x.item?.id || x.id) === id);
+      const item = pack?.item || pack;
+      if (item) openItemFromHome(item);
+    });
+  });
+}
+
+// override loadDeals / loadFeed to fill cache
+async function loadDeals() {
+  const load = $('#dealsLoading');
+  if (load && activeFeed === 'deals') {
+    load.classList.remove('hidden');
+    load.textContent = 'Считаем выгоду…';
+  }
+  try {
+    const region = $('#region')?.value || 'RU';
+    const uid = tgUid();
+    const r = await fetch(`/api/deals?region=${region}&limit=15${uid ? '&user_id='+uid : ''}`);
+    const d = await r.json();
+    homeCache.deals = d.deals || [];
+    if (activeFeed === 'deals') renderFeedList();
+  } catch (e) {
+    if (activeFeed === 'deals') {
+      const err = $('#dealsError');
+      if (err) { err.textContent = 'Ошибка загрузки'; err.classList.remove('hidden'); }
+    }
+  } finally {
+    if (activeFeed === 'deals') $('#dealsLoading')?.classList.add('hidden');
+  }
+}
+
+async function loadFeed() {
+  try {
+    const region = $('#region')?.value || 'RU';
+    const uid = tgUid();
+    const r = await fetch(`/api/feed?region=${region}${uid ? '&user_id='+uid : ''}`);
+    const d = await r.json();
+    homeCache.ending = d.ending || [];
+    homeCache.newest = d.newest || [];
+    homeCache.stacks = d.stacks || [];
+    homeCache.liquid = (d.liquid || []).map(x => ({ ...x, item: x.item, sold_day: x.sold_day }));
+    if (activeFeed !== 'deals') renderFeedList();
+  } catch (e) {
+    console.error(e);
+  }
+}
+
+$$('#feedTabs .feed-tab').forEach(btn => {
+  btn.addEventListener('click', () => {
+    $$('#feedTabs .feed-tab').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    activeFeed = btn.dataset.feed;
+    $('#dealsControls')?.classList.toggle('hidden', activeFeed !== 'deals');
+    renderFeedList();
+    if (activeFeed === 'deals' && !homeCache.deals.length) loadDeals();
+    if (activeFeed !== 'deals' && !(homeCache[activeFeed]||[]).length) loadFeed();
+  });
+});
+
+$('#minProfit')?.addEventListener('input', () => {
+  if ($('#minProfitVal')) $('#minProfitVal').textContent = $('#minProfit').value + '%';
+  if (activeFeed === 'deals') renderFeedList();
 });

@@ -30,91 +30,60 @@
     </nav>
 
     <!-- ===== ГЛАВНАЯ ===== -->
+    
     <section id="viewHome" class="view-home">
       <div id="homePremium" class="home-premium">
-      <div id="paywall" class="paywall hidden">
-        <div class="paywall-card">
-          <h2>Подписка</h2>
-          <p>Вкладка <b>Рынок</b> бесплатна.<br>Главная, выгодные лоты и алерты — по подписке.</p>
-          <div class="paywall-prices">
-            <div>7 дней — <b>50 ⭐</b></div>
-            <div>30 дней — <b>150 ⭐</b></div>
+        <div id="paywall" class="paywall hidden">
+          <div class="paywall-card">
+            <h2>Подписка</h2>
+            <p>Рынок бесплатно.<br>Главная и алерты — по подписке.</p>
+            <div class="paywall-prices">
+              <div>7 дней — <b>50 ⭐</b></div>
+              <div>30 дней — <b>150 ⭐</b></div>
+            </div>
+            <button type="button" id="paywallBuyWeek" class="btn-primary" data-plan="week">Купить 7 дней</button>
+            <button type="button" id="paywallBuyMonth" class="btn-ghost" data-plan="month">30 дней — 150 ⭐</button>
+            <button type="button" id="paywallRefresh" class="btn-ghost">Проверить оплату</button>
+            <button type="button" id="paywallToProfile" class="btn-ghost">В профиль</button>
+            <p id="paywallStatus" class="home-hint"></p>
           </div>
-          <p class="home-hint">В боте: /buy → оплата Stars. Затем обнови.</p>
-          <button type="button" id="paywallBuyWeek" class="btn-primary" data-plan="week">Купить 7 дней — 50 ⭐</button>
-          <button type="button" id="paywallBuyMonth" class="btn-ghost" data-plan="month">30 дней — 150 ⭐</button>
-          <button type="button" id="paywallRefresh" class="btn-ghost">Проверить оплату</button>
-          <button type="button" id="paywallToProfile" class="btn-ghost">В профиль</button>
-          <p id="paywallStatus" class="home-hint"></p>
         </div>
-      </div>
 
-      <div class="home-summary" id="homeSummary">Загрузка…</div>
+        <!-- как bazaartracker: переключатель лент, одна колонка -->
+        <div class="feed-bar">
+          <div class="feed-tabs" id="feedTabs">
+            <button type="button" class="feed-tab active" data-feed="deals">Выгода</button>
+            <button type="button" class="feed-tab" data-feed="ending">Конец</button>
+            <button type="button" class="feed-tab" data-feed="newest">Новые</button>
+            <button type="button" class="feed-tab" data-feed="stacks">Стаки</button>
+            <button type="button" class="feed-tab" data-feed="liquid">Ликвид</button>
+          </div>
+          <button type="button" id="refreshDeals" class="btn-icon" title="Обновить">↻</button>
+        </div>
 
-      <div class="home-search">
-        <input id="homeSearch" type="search" placeholder="Быстрый поиск → Рынок" autocomplete="off" />
-        <button type="button" id="homeSearchBtn" class="btn-primary">Найти</button>
-      </div>
-
-      <div class="home-alerts card-soft">
-        <div class="home-alerts-row">
-          <span>Уведомления в Telegram</span>
-          <label class="switch">
-            <input type="checkbox" id="alertToggle" />
-            <span>вкл</span>
+        <div id="dealsControls" class="deals-controls">
+          <label class="slider-row">
+            <span>от %</span>
+            <input type="range" id="minProfit" min="3" max="40" step="1" value="8" />
+            <span id="minProfitVal">8%</span>
           </label>
+          <p class="home-hint">Прибыль после 5% к медиане</p>
         </div>
-        <label class="f-slider-lab">мин. %
-          <input type="range" id="alertMinPct" min="5" max="40" value="10" step="1" />
-          <span id="alertMinVal">10%</span>
-        </label>
-        <p class="home-hint">Напиши боту /start. Команды: /alert_on · /alert_off · /alert_min 15</p>
-      </div>
 
-      <div class="home-section">
-        <div class="home-head">
-          <h2>Выгодные лоты</h2>
-          <button type="button" id="refreshDeals" class="btn-ghost">Обновить</button>
+        <div id="homeFeed" class="home-feed">
+          <div class="home-loading" id="dealsLoading">Загрузка…</div>
+          <div id="dealsError" class="home-error hidden"></div>
+          <div id="homeFeedList" class="feed-list"></div>
         </div>
-        <div class="home-filter">
-          <label class="f-slider-lab">от %
-            <input type="range" id="dealMinPct" min="2" max="40" value="3" step="1" />
-            <span id="dealMinVal">3%</span>
-          </label>
+
+        <div class="home-fav-block">
+          <div class="home-head"><h2>Избранное</h2></div>
+          <p class="home-hint">☆ у поиска на Рынке</p>
+          <div id="favList" class="feed-list feed-list-h"></div>
         </div>
-        <p class="home-hint">Прибыль после 5% комиссии к медиане. Кэш ~45с.</p>
-        <div id="dealsLoading" class="home-loading hidden">Считаем…</div>
-        <div id="dealsList" class="deals-list deals-h"></div>
-        <div id="dealsError" class="error-box hidden"></div>
       </div>
-
-      <div class="home-section">
-        <div class="home-head"><h2>Скоро конец</h2></div>
-        <div id="endingList" class="deals-list deals-h"></div>
-      </div>
-
-      <div class="home-section">
-        <div class="home-head"><h2>Свежие лоты</h2></div>
-        <div id="newestList" class="deals-list deals-h"></div>
-      </div>
-
-      <div class="home-section">
-        <div class="home-head"><h2>Дешёвые стаки</h2></div>
-        <div id="stacksList" class="deals-list deals-h"></div>
-      </div>
-
-      <div class="home-section">
-        <div class="home-head"><h2>Ликвидность</h2></div>
-        <div id="liquidList" class="deals-list deals-h"></div>
-      </div>
-
-      <div class="home-section">
-        <div class="home-head"><h2>Избранное</h2></div>
-        <p class="home-hint">Жми ★ на предмете на Рынке. Хранится на этом устройстве.</p>
-        <div id="favList" class="deals-list deals-h"></div>
-      </div>
-      </div><!-- homePremium -->
     </section>
+
 
     <!-- ===== РЫНОК ===== -->
     <section id="viewMarket" class="view hidden">
@@ -136,7 +105,7 @@
       </div>
 
       <div class="region-select">
-        <label>Регион</label>
+        <label></div><div class="market-toolbar"><span class="region-wrap">Регион</label>
         <select id="regionSelect">
           <option value="RU">RU</option>
           <option value="EU">EU</option>
@@ -310,6 +279,22 @@
     </section>
 
   </div>
+  
+    <nav class="bottom-nav" id="bottomNav">
+      <button type="button" class="nav-item active" data-view="home">
+        <span class="nav-ic">⌂</span>
+        <span class="nav-tx">Главная</span>
+      </button>
+      <button type="button" class="nav-item" data-view="market">
+        <span class="nav-ic">◎</span>
+        <span class="nav-tx">Рынок</span>
+      </button>
+      <button type="button" class="nav-item" data-view="profile">
+        <span class="nav-ic">☺</span>
+        <span class="nav-tx">Профиль</span>
+      </button>
+    </nav>
+
   <script src="/static/app.js"></script>
 </body>
 </html>
