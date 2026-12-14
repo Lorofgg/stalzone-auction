@@ -24,21 +24,28 @@ function tgUid() {
 async function checkAccess() {
   const uid = tgUid();
   const wall = $('#paywall');
+  const prem = $('#homePremium');
   if (!uid) {
-    // вне Telegram — для теста считаем free (только рынок) или premium
     isPremium = false;
     if (wall) wall.classList.remove('hidden');
+    if (prem) prem.classList.add('is-locked');
     return false;
   }
   try {
     const r = await fetch('/api/access?user_id=' + uid);
     const d = await r.json();
     isPremium = !!d.premium;
-    if (wall) {
-      wall.classList.toggle('hidden', isPremium);
-      const st = $('#paywallStatus');
-      if (st && d.until) st.textContent = 'Активно до ' + d.until.slice(0, 16);
+    window.isAdmin = !!d.admin;
+    if (wall) wall.classList.toggle('hidden', isPremium);
+    if (prem) prem.classList.toggle('is-locked', !isPremium);
+    const st = $('#paywallStatus');
+    if (st) {
+      if (d.admin) st.textContent = 'Админ — полный доступ';
+      else if (d.until && d.until !== 'admin') st.textContent = 'Активно до ' + String(d.until).slice(0, 16).replace('T', ' ');
+      else st.textContent = '';
     }
+    const ap = $('#adminPanel');
+    if (ap) ap.classList.toggle('hidden', !d.admin);
     return isPremium;
   } catch (e) {
     console.error(e);
@@ -311,9 +318,9 @@ async function syncAlerts() {
 async function loadHome() {
   const ok = await checkAccess();
   renderFavs();
+  // даже без подписки грузим (или заглушки) — контент под блюром
   if (!ok) {
-    const list = $('#dealsList');
-    if (list) list.innerHTML = '';
+    showLockedPlaceholders();
     return;
   }
   await Promise.all([loadDeals(), loadFeed()]);
@@ -1153,7 +1160,12 @@ async function refreshProfile() {
     const d = await r.json();
     isPremium = !!d.premium;
     if (st) {
-      if (d.premium) {
+      if (d.admin) {
+        st.innerHTML = '👑 Админ — полный доступ';
+        st.classList.add('ok');
+        $('#adminPanel')?.classList.remove('hidden');
+        loadAdminList();
+      } else if (d.premium) {
         st.innerHTML = '✅ Подписка до <b>' + (d.until || '').slice(0, 16).replace('T', ' ') + '</b>';
         st.classList.add('ok');
       } else {

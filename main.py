@@ -498,7 +498,7 @@ async def get_deals(
     """Выгода только внутри одной редкости (qlt). Premium-only."""
     import asyncio, time
 
-    if user_id is not None and not get_sub(user_id):
+    if user_id is not None and not has_premium(user_id):
         return {"region": region, "deals": [], "fee": 0.05, "cached": False, "premium_required": True}
 
     now = time.time()
@@ -602,7 +602,7 @@ async def market_feed(
     import asyncio, time
     from datetime import datetime, timezone
 
-    if user_id is not None and not get_sub(user_id):
+    if user_id is not None and not has_premium(user_id):
         return {
             "region": region,
             "cached": False,
@@ -832,10 +832,53 @@ async def _notify_deals_loop():
 
 # ---------- подписки (Stars) ----------
 SUBS_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "subs.json")
+ADMINS_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "admins.json")
 PLANS = {
     "week": {"stars": 50, "days": 7, "title": "STALZONE — 7 дней"},
     "month": {"stars": 150, "days": 30, "title": "STALZONE — 30 дней"},
 }
+
+# Стартовые админы из env: ADMIN_IDS=123,456
+def _bootstrap_admins() -> set:
+    import json
+    ids = set()
+    raw = (os.getenv("ADMIN_IDS") or "").strip()
+    for part in raw.replace(";", ",").split(","):
+        part = part.strip()
+        if part.isdigit():
+            ids.add(int(part))
+    try:
+        if os.path.exists(ADMINS_FILE):
+            with open(ADMINS_FILE, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            for x in data.get("ids") or []:
+                ids.add(int(x))
+    except Exception as e:
+        print("admins load", e)
+    return ids
+
+
+def _save_admins(ids: set) -> None:
+    import json
+    try:
+        with open(ADMINS_FILE, "w", encoding="utf-8") as f:
+            json.dump({"ids": sorted(ids)}, f, ensure_ascii=False, indent=2)
+    except Exception as e:
+        print("admins save", e)
+
+
+def is_admin(user_id) -> bool:
+    try:
+        return int(user_id) in _bootstrap_admins()
+    except Exception:
+        return False
+
+
+def has_premium(user_id) -> bool:
+    """Админы всегда с полным доступом."""
+    if is_admin(user_id):
+        return True
+    return get_sub(user_id) is not None
 
 
 def _load_subs() -> dict:
@@ -896,11 +939,14 @@ def grant_sub(user_id: int, plan: str) -> dict:
 @app.get("/api/access")
 async def api_access(user_id: int = Query(...)):
     sub = get_sub(user_id)
+    admin = is_admin(user_id)
+    premium = admin or bool(sub)
     return {
         "user_id": user_id,
-        "premium": bool(sub),
-        "until": sub["until"] if sub else None,
-        "plan": sub.get("plan") if sub else None,
+        "premium": premium,
+        "admin": admin,
+        "until": sub["until"] if sub else ("admin" if admin else None),
+        "plan": ("admin" if admin else (sub.get("plan") if sub else None)),
         "free_tabs": ["market"],
         "plans": {
             "week": {"stars": 50, "days": 7},
@@ -934,6 +980,96 @@ async def create_invoice(payload: dict):
     except Exception as e:
         raise HTTPException(500, f"invoice error: {e}")
     return {"ok": True, "link": link, "plan": plan, "stars": cfg["stars"]}
+
+
+@app.post("/api/admin/grant")
+async def admin_grant(payload: dict):
+    """Выдать подписку: {admin_id, user_id, plan|days}"""
+    admin_id = payload.get("admin_id")
+    if not admin_id or not is_admin(admin_id):
+        raise HTTPException(403, "Не админ")
+    uid = payload.get("user_id")
+    if not uid:
+        raise HTTPException(400, "user_id required")
+    plan = payload.get("plan")
+    days = payload.get("days")
+    if days:
+        # кастомные дни
+        subs = _load_subs()
+        now = datetime.now(timezone.utc)
+        existing = get_sub(uid)
+        if existing:
+            base = datetime.fromisoformat(existing["until"])
+            if base.tzinfo is None:
+                base = base.replace(tzinfo=timezone.utc)
+            if base < now:
+                base = now
+        else:
+            base = now
+        until = base + timedelta(days=int(days))
+        subs[str(uid)] = {"until": until.isoformat(), "plan": f"grant_{days}d"}
+        _save_subs(subs)
+        granted = {"until": until.isoformat(), "plan": f"grant_{days}d"}
+    else:
+        granted = grant_sub(int(uid), plan or "month")
+    return {"ok": True, "user_id": int(uid), **granted}
+
+
+@app.post("/api/admin/revoke")
+async def admin_revoke(payload: dict):
+    admin_id = payload.get("admin_id")
+    if not admin_id or not is_admin(admin_id):
+        raise HTTPException(403, "Не админ")
+    uid = str(payload.get("user_id") or "")
+    subs = _load_subs()
+    if uid in subs:
+        del subs[uid]
+        _save_subs(subs)
+    return {"ok": True, "user_id": uid}
+
+
+@app.post("/api/admin/add")
+async def admin_add(payload: dict):
+    admin_id = payload.get("admin_id")
+    if not admin_id or not is_admin(admin_id):
+        raise HTTPException(403, "Не админ")
+    uid = int(payload.get("user_id"))
+    ids = _bootstrap_admins()
+    ids.add(uid)
+    _save_admins(ids)
+    return {"ok": True, "admins": sorted(ids)}
+
+
+@app.post("/api/admin/remove")
+async def admin_remove(payload: dict):
+    admin_id = payload.get("admin_id")
+    if not admin_id or not is_admin(admin_id):
+        raise HTTPException(403, "Не админ")
+    uid = int(payload.get("user_id"))
+    ids = _bootstrap_admins()
+    ids.discard(uid)
+    _save_admins(ids)
+    return {"ok": True, "admins": sorted(ids)}
+
+
+@app.get("/api/admin/list")
+async def admin_list(admin_id: int = Query(...)):
+    if not is_admin(admin_id):
+        raise HTTPException(403, "Не админ")
+    subs = _load_subs()
+    now = datetime.now(timezone.utc)
+    active = []
+    for uid, row in subs.items():
+        try:
+            until = datetime.fromisoformat(row["until"])
+            if until.tzinfo is None:
+                until = until.replace(tzinfo=timezone.utc)
+            if until >= now:
+                active.append({"user_id": int(uid), "until": row["until"], "plan": row.get("plan")})
+        except Exception:
+            pass
+    return {"admins": sorted(_bootstrap_admins()), "subs": active}
+
 
 
 
@@ -1065,6 +1201,78 @@ if BOT_TOKEN:
             f"Подписка до <code>{granted['until'][:19]}</code>\n"
             f"Открой приложение — вкладка Главная разблокирована."
         )
+
+    @dp.message(Command("grant"))
+    async def cmd_grant(message: types.Message):
+        if not is_admin(message.from_user.id):
+            await message.answer("Нет прав.")
+            return
+        parts = (message.text or "").split()
+        # /grant 123456 month | /grant 123456 14
+        if len(parts) < 3:
+            await message.answer("Формат:\n/grant USER_ID week|month\n/grant USER_ID 14")
+            return
+        try:
+            uid = int(parts[1])
+        except Exception:
+            await message.answer("USER_ID должен быть числом")
+            return
+        arg = parts[2]
+        if arg in PLANS:
+            g = grant_sub(uid, arg)
+        else:
+            try:
+                days = int(arg)
+            except Exception:
+                await message.answer("plan: week/month или число дней")
+                return
+            subs = _load_subs()
+            now = datetime.now(timezone.utc)
+            until = now + timedelta(days=days)
+            subs[str(uid)] = {"until": until.isoformat(), "plan": f"grant_{days}d"}
+            _save_subs(subs)
+            g = {"until": until.isoformat(), "plan": f"grant_{days}d"}
+        await message.answer(f"Выдано {uid} до {g['until'][:19]} ({g['plan']})")
+
+    @dp.message(Command("revoke"))
+    async def cmd_revoke(message: types.Message):
+        if not is_admin(message.from_user.id):
+            await message.answer("Нет прав.")
+            return
+        parts = (message.text or "").split()
+        if len(parts) < 2:
+            await message.answer("/revoke USER_ID")
+            return
+        uid = parts[1]
+        subs = _load_subs()
+        if uid in subs:
+            del subs[uid]
+            _save_subs(subs)
+            await message.answer(f"Снято с {uid}")
+        else:
+            await message.answer("Подписки не было")
+
+    @dp.message(Command("admin_add"))
+    async def cmd_admin_add(message: types.Message):
+        if not is_admin(message.from_user.id):
+            await message.answer("Нет прав.")
+            return
+        parts = (message.text or "").split()
+        if len(parts) < 2:
+            await message.answer("/admin_add USER_ID")
+            return
+        uid = int(parts[1])
+        ids = _bootstrap_admins()
+        ids.add(uid)
+        _save_admins(ids)
+        await message.answer(f"Админ {uid} добавлен. Список: {sorted(ids)}")
+
+    @dp.message(Command("admins"))
+    async def cmd_admins(message: types.Message):
+        if not is_admin(message.from_user.id):
+            await message.answer("Нет прав.")
+            return
+        await message.answer("Админы: " + ", ".join(map(str, sorted(_bootstrap_admins()))))
 
 
 @app.post("/webhook")

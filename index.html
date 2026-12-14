@@ -31,6 +31,7 @@
 
     <!-- ===== ГЛАВНАЯ ===== -->
     <section id="viewHome" class="view-home">
+      <div id="homePremium" class="home-premium">
       <div id="paywall" class="paywall hidden">
         <div class="paywall-card">
           <h2>Подписка</h2>
@@ -112,6 +113,7 @@
         <p class="home-hint">Жми ★ на предмете на Рынке. Хранится на этом устройстве.</p>
         <div id="favList" class="deals-list deals-h"></div>
       </div>
+      </div><!-- homePremium -->
     </section>
 
     <!-- ===== РЫНОК ===== -->
@@ -286,6 +288,24 @@
         </div>
         <p class="home-hint">Оплата Telegram Stars прямо в приложении. Рынок всегда бесплатный.</p>
         <button type="button" id="profileRefresh" class="btn-ghost">Обновить статус</button>
+
+        <div id="adminPanel" class="admin-panel hidden">
+          <h3>Админ</h3>
+          <p class="home-hint">Выдача доступа без оплаты. ID смотри в Профиле у человека.</p>
+          <label class="f-label">User ID
+            <input type="text" id="adminUserId" inputmode="numeric" placeholder="123456789" />
+          </label>
+          <div class="admin-row">
+            <button type="button" class="btn-primary" id="adminGrantWeek">+7 дней</button>
+            <button type="button" class="btn-primary" id="adminGrantMonth">+30 дней</button>
+          </div>
+          <div class="admin-row">
+            <button type="button" class="btn-ghost" id="adminRevoke">Снять</button>
+            <button type="button" class="btn-ghost" id="adminAddAdmin">Сделать админом</button>
+          </div>
+          <pre id="adminList" class="admin-list"></pre>
+          <button type="button" class="btn-ghost" id="adminRefreshList">Список подписок</button>
+        </div>
       </div>
     </section>
 
