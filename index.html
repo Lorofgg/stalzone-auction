@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>STALZONE Аукцион</title>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
-  <link rel="stylesheet" href="/static/style.css?v=45" />
+  <link rel="stylesheet" href="/static/style.css?v=51" />
 </head>
 <body>
   <div class="app">
@@ -18,7 +18,7 @@
           <rect x="14" y="13" width="7" height="7" rx="1.5" stroke="currentColor" stroke-width="1.8"/>
         </svg>
       </button>
-      <h1>STALZONE <span>Аукцион</span></h1>
+      <h1>STALZONE <span>Auction</span></h1>
       <div class="mode-badge" id="modeBadge">...</div>
     </header>
 
@@ -144,7 +144,7 @@
           </label>
           <div class="f-pct-scale"><span>85%</span><span>130%</span><span>175%</span></div>
         </div>
-        <button type="button" id="filtersReset" class="filters-reset">Сбросить</button>
+        <button type="button" id="filtersReset" class="filters-reset" id="filtersResetBtn">Сбросить</button>
       </div>
 
       <div id="suggest" class="suggest hidden"></div>
@@ -163,6 +163,15 @@
       </div>
 
       <!-- график -->
+      <div id="priceRec" class="price-rec hidden">
+        <div class="pr-label">Рекомендация цены</div>
+        <div class="pr-row">
+          <div class="pr-chip"><span>Мин лот</span><b id="prMin">—</b></div>
+          <div class="pr-chip accent"><span>Выставить</span><b id="prSuggest">—</b></div>
+          <div class="pr-chip"><span>Медиана</span><b id="prMed">—</b></div>
+        </div>
+        <div class="pr-hint" id="prHint">−1% к минимальному лоту · после 5% комиссии</div>
+      </div>
       <div class="item-actions hidden" id="itemActions">
         <button type="button" class="btn-ghost" id="watchAddBtn">★ Вотчлист</button>
         <button type="button" class="btn-ghost" id="blackAddBtn">Скрыть</button>
@@ -184,6 +193,10 @@
         <div class="chart-empty hidden" id="chartEmpty">Мало продаж за период</div>
       </div>
 
+      <label class="greedy-toggle" id="greedyWrap">
+        <input type="checkbox" id="fGreedy" checked />
+        <span>Без жадных лотов (×10 медианы)</span>
+      </label>
       <div id="results" class="results hidden">
         <div class="tabs">
           <button class="tab active" data-tab="lots">Лоты</button>
@@ -239,6 +252,36 @@
       <div id="error" class="error hidden"></div>
     </section>
   
+    <section id="viewPortfolio" class="view-portfolio hidden">
+      <div class="pf-hero">
+        <div class="pf-hero-top">
+          <h2>Портфель</h2>
+          <button type="button" class="btn-ghost pf-refresh" id="pfRefresh">Обновить цены</button>
+        </div>
+        <div class="pf-stats">
+          <div class="pf-stat">
+            <div class="pf-stat-l">Вложено</div>
+            <div class="pf-stat-v" id="pfInvested">—</div>
+          </div>
+          <div class="pf-stat">
+            <div class="pf-stat-l">Сейчас</div>
+            <div class="pf-stat-v" id="pfCurrent">—</div>
+          </div>
+          <div class="pf-stat">
+            <div class="pf-stat-l">Профит</div>
+            <div class="pf-stat-v" id="pfProfit">—</div>
+          </div>
+          <div class="pf-stat">
+            <div class="pf-stat-l">ROI</div>
+            <div class="pf-stat-v" id="pfRoi">—</div>
+          </div>
+        </div>
+      </div>
+      <div id="pfList" class="pf-list">
+        <p class="home-hint">Пока пусто. На рынке нажми «Купил» на лоте.</p>
+      </div>
+    </section>
+
     <section id="viewProfile" class="view-profile hidden">
       <div class="profile-card">
         <div class="profile-user">
@@ -273,14 +316,28 @@
             </div>
             <div id="calcResult" class="calc-result">—</div>
           </div>
-          <div class="tool-card">
-            <div class="tool-title">Тихие часы (МСК)</div>
-            <label class="check-row"><input type="checkbox" id="quietOn" /> Не слать алерты ночью</label>
-            <div class="tool-row">
-              <label>с<input type="number" id="quietFrom" min="0" max="23" value="23" /></label>
-              <label>до<input type="number" id="quietTo" min="0" max="23" value="8" /></label>
+          <div class="tool-card quiet-card">
+            <div class="tool-title">🌙 Тихие часы <span class="quiet-badge">МСК</span></div>
+            <p class="quiet-hint">Алерты не приходят в выбранный интервал</p>
+            <label class="quiet-switch">
+              <input type="checkbox" id="quietOn" />
+              <span class="quiet-slider"></span>
+              <span class="quiet-label">Включить</span>
+            </label>
+            <div class="quiet-times">
+              <div class="quiet-time">
+                <span>с</span>
+                <input type="number" id="quietFrom" min="0" max="23" value="23" />
+                <span>:00</span>
+              </div>
+              <div class="quiet-sep">→</div>
+              <div class="quiet-time">
+                <span>до</span>
+                <input type="number" id="quietTo" min="0" max="23" value="8" />
+                <span>:00</span>
+              </div>
             </div>
-            <button type="button" class="btn-ghost" id="quietSave">Сохранить</button>
+            <button type="button" class="btn-primary quiet-save" id="quietSave">Сохранить</button>
           </div>
           <div class="tool-card">
             <div class="tool-title">Вотчлист</div>
@@ -291,26 +348,7 @@
             <div class="tool-title">Чёрный список</div>
             <div id="blackList" class="mini-list">Пока пусто</div>
           </div>
-          <div class="tool-card">
-            <div class="tool-title">Дневник сделок</div>
-            <div class="tool-row">
-              <input type="text" id="jName" placeholder="Предмет" />
-            </div>
-            <div class="tool-row">
-              <input type="number" id="jBuy" placeholder="Купил" />
-              <input type="number" id="jSell" placeholder="Продал" />
-            </div>
-            <button type="button" class="btn-primary" id="jAdd">Записать</button>
-            <div id="journalList" class="mini-list"></div>
-          </div>
-          <div class="tool-card">
-            <div class="tool-title">Пресеты фильтров рынка</div>
-            <div class="preset-row">
-              <button type="button" class="chip-btn" data-preset="arts15">Арты 15%+</button>
-              <button type="button" class="chip-btn" data-preset="stacks">Стаки</button>
-              <button type="button" class="chip-btn" data-preset="reset">Сброс</button>
-            </div>
-          </div>
+</div>
         </div>
 
         <div id="adminPanel" class="admin-panel hidden">
@@ -335,19 +373,19 @@
   
     <nav class="bottom-nav" id="bottomNav">
       <button type="button" class="nav-item active" data-view="home">
-        <span class="nav-ic">⌂</span>
-        <span class="nav-tx">Главная</span>
+        <span class="nav-ic">⌂</span><span class="nav-tx">Главная</span>
       </button>
       <button type="button" class="nav-item" data-view="market">
-        <span class="nav-ic">◎</span>
-        <span class="nav-tx">Рынок</span>
+        <span class="nav-ic">◎</span><span class="nav-tx">Рынок</span>
+      </button>
+      <button type="button" class="nav-item" data-view="portfolio">
+        <span class="nav-ic">◆</span><span class="nav-tx">Портфель</span>
       </button>
       <button type="button" class="nav-item" data-view="profile">
-        <span class="nav-ic">☺</span>
-        <span class="nav-tx">Профиль</span>
+        <span class="nav-ic">☺</span><span class="nav-tx">Профиль</span>
       </button>
     </nav>
 
-  <script src="/static/app.js?v=45"></script>
+  <script src="/static/app.js?v=51"></script>
 </body>
 </html>

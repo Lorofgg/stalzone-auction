@@ -18,14 +18,18 @@ function switchView(v) {
     });
     $('#viewHome')?.classList.toggle('hidden', v !== 'home');
     $('#viewMarket')?.classList.toggle('hidden', v !== 'market');
+    $('#viewPortfolio')?.classList.toggle('hidden', v !== 'portfolio');
     $('#viewProfile')?.classList.toggle('hidden', v !== 'profile');
-    $('#menuBtn')?.classList.toggle('hidden', v === 'home' || v === 'profile');
+    $('#menuBtn')?.classList.toggle('hidden', v === 'home' || v === 'profile' || v === 'portfolio');
     if (v === 'home') {
       try { closeMenu(); } catch {}
       loadHome();
     }
     if (v === 'profile') {
       try { refreshProfile(); } catch {}
+    }
+    if (v === 'portfolio') {
+      try { renderPortfolio(); } catch (e) { console.error(e); }
     }
   } catch (e) { console.error('switchView', e); }
 }
@@ -606,6 +610,12 @@ function matchLotFilters(row) {
     if (pct == null || Number.isNaN(pct)) return false;
     if (pct < lo || pct > hi) return false;
   }
+  // жадные лоты: цена >> медианы истории
+  if ($('#fGreedy')?.checked) {
+    const med = getSessionMedian();
+    const u = lotUnit(row) || (row.price && row.amount ? row.price/row.amount : row.price);
+    if (med && u && u > med * 10) return false;
+  }
   return true;
 }
 
@@ -734,10 +744,30 @@ function renderLots() {
     const tr = document.createElement('tr');
     if (unit != null && minU != null && Math.round(unit) === Math.round(minU)) tr.classList.add('best');
     const unitTd = showUnit ? `<td class="col-unit">${amount > 1 ? formatPrice(unit != null ? Math.round(unit) : null) : ''}</td>` : '';
-    tr.innerHTML = `<td class="col-icon">${iconCell(amount)}</td><td class="col-name">${nameCell(lot)}</td><td class="col-price price">${formatPrice(lotPrice(lot))}</td>${unitTd}<td class="col-end">${formatEndCell(lot.endTime)}</td>`;
+    const price = lotPrice(lot);
+    const nameHtml = nameCell(lot);
+    tr.innerHTML = `<td class="col-icon">${iconCell(amount)}</td><td class="col-name">${nameHtml}<button type="button" class="buy-lot-btn" data-buy="1">＋ Купил</button></td><td class="col-price price">${formatPrice(price)}</td>${unitTd}<td class="col-end">${formatEndCell(lot.endTime)}</td>`;
+    const buyBtn = tr.querySelector('[data-buy]');
+    if (buyBtn) {
+      buyBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (!currentItem) return;
+        const unit = lotUnit(lot) || price;
+        addToPortfolio({
+          id: currentItem.id,
+          name: currentItem.name,
+          icon: currentItem.icon || '',
+          buy: Math.round(unit),
+          amount: amount,
+        });
+        buyBtn.textContent = '✓ В портфеле';
+        buyBtn.disabled = true;
+      });
+    }
     $('#lotsBody').appendChild(tr);
   });
   updateLotsPager();
+  try { updatePriceRec(); } catch {}
 }
 
 function renderHistory() {
@@ -1187,6 +1217,7 @@ async function selectItem(item) {
     ]);
     rawLots = lotsData.lots || [];
     rawHistory = historyData.prices || [];
+    window._medianCache = null;
     lotsTotal = Number(lotsData.total) || rawLots.length;
     histTotal = Number(historyData.total) || rawHistory.length;
     applySort();
@@ -1790,3 +1821,181 @@ $('#adminGrantWeek')?.addEventListener('click', () => adminAction('week'));
 $('#adminGrantMonth')?.addEventListener('click', () => adminAction('month'));
 $('#adminRevoke')?.addEventListener('click', () => adminAction('revoke'));
 $('#adminAddAdmin')?.addEventListener('click', () => adminAction('add'));
+
+
+/* ===== PORTFOLIO ===== */
+const PF_KEY = 'sz_portfolio_v1';
+function loadPortfolio() {
+  try { return JSON.parse(localStorage.getItem(PF_KEY) || '[]'); } catch { return []; }
+}
+function savePortfolio(arr) {
+  localStorage.setItem(PF_KEY, JSON.stringify(arr.slice(0, 80)));
+}
+function addToPortfolio(entry) {
+  const arr = loadPortfolio();
+  arr.unshift({
+    id: entry.id,
+    name: entry.name,
+    icon: entry.icon || '',
+    buy: Number(entry.buy) || 0,
+    amount: Number(entry.amount) || 1,
+    qlt: entry.qlt,
+    ts: Date.now(),
+  });
+  savePortfolio(arr);
+}
+
+async function fetchItemMinMedian(itemId) {
+  const region = regionSelect?.value || 'RU';
+  try {
+    const [lotsR, histR] = await Promise.all([
+      fetch(`/api/auction/${region}/${encodeURIComponent(itemId)}/lots?limit=20&offset=0`),
+      fetch(`/api/auction/${region}/${encodeURIComponent(itemId)}/history?limit=80&offset=0`),
+    ]);
+    const lotsD = await lotsR.json().catch(() => ({}));
+    const histD = await histR.json().catch(() => ({}));
+    const units = (lotsD.lots || []).map(l => {
+      const a = l.amount || 1;
+      for (const k of ['buyoutPrice','currentPrice','startPrice']) {
+        if (l[k] > 0) return l[k] / a;
+      }
+      return null;
+    }).filter(x => x != null && x > 0);
+    const minLot = units.length ? Math.min(...units) : null;
+    const h = (histD.prices || []).map(p => (p.price || 0) / (p.amount || 1)).filter(x => x > 0).sort((a,b)=>a-b);
+    const med = h.length ? h[Math.floor(h.length/2)] : null;
+    return { minLot, med };
+  } catch {
+    return { minLot: null, med: null };
+  }
+}
+
+async function renderPortfolio() {
+  const list = $('#pfList');
+  if (!list) return;
+  const arr = loadPortfolio();
+  if (!arr.length) {
+    list.innerHTML = '<p class="home-hint">Пока пусто. На рынке открой предмет и нажми «Купил» на лоте.</p>';
+    ['pfInvested','pfCurrent','pfProfit','pfRoi'].forEach(id => { const el = $('#'+id); if (el) el.textContent = '—'; });
+    return;
+  }
+  list.innerHTML = '<p class="home-hint">Считаем актуальные цены…</p>';
+  let invested = 0, current = 0;
+  const rows = [];
+  for (const p of arr) {
+    invested += p.buy * (p.amount || 1);
+    const { minLot, med } = await fetchItemMinMedian(p.id);
+    // оценка «сейчас» = мин лот * 0.95 (если продать) или медиана*0.95
+    const mark = minLot || med || p.buy;
+    const net = mark * 0.95 * (p.amount || 1);
+    current += net;
+    const cost = p.buy * (p.amount || 1);
+    const profit = net - cost;
+    const roi = cost ? (profit / cost) * 100 : 0;
+    rows.push({ p, mark, net, profit, roi, minLot, med });
+  }
+  const profitAll = current - invested;
+  const roiAll = invested ? (profitAll / invested) * 100 : 0;
+  const set = (id, val, cls) => {
+    const el = $('#'+id);
+    if (!el) return;
+    el.textContent = val;
+    el.classList.remove('up','down');
+    if (cls) el.classList.add(cls);
+  };
+  set('pfInvested', formatPrice(Math.round(invested)));
+  set('pfCurrent', formatPrice(Math.round(current)));
+  set('pfProfit', (profitAll>=0?'+':'') + formatPrice(Math.round(profitAll)), profitAll>=0?'up':'down');
+  set('pfRoi', (roiAll>=0?'+':'') + roiAll.toFixed(1) + '%', roiAll>=0?'up':'down');
+
+  list.innerHTML = rows.map(({ p, mark, profit, roi }, idx) => {
+    const icon = p.icon
+      ? `<img src="${ICON_BASE}${p.icon}" alt="" onerror="this.style.display='none'" />`
+      : `<div class="pf-fb">${(p.name||'?')[0]}</div>`;
+    return `<div class="pf-card" data-idx="${idx}">
+      ${icon}
+      <div>
+        <div class="pf-name">${escapeHtml(p.name)}</div>
+        <div class="pf-meta">Купил: ${formatPrice(p.buy)}${p.amount>1?' ×'+p.amount:''}<br>Сейчас ~ ${formatPrice(Math.round(mark))}</div>
+      </div>
+      <div class="pf-right">
+        <div class="pf-now">${profit>=0?'+':''}${formatPrice(Math.round(profit))}</div>
+        <div class="pf-roi ${roi>=0?'up':'down'}">${roi>=0?'+':''}${roi.toFixed(1)}%</div>
+      </div>
+      <div class="pf-actions">
+        <button type="button" class="btn-ghost" data-pf-open="${escapeHtml(p.id)}">Открыть</button>
+        <button type="button" class="btn-ghost" data-pf-sold="${idx}">Продал</button>
+        <button type="button" class="btn-ghost" data-pf-del="${idx}">Удалить</button>
+      </div>
+    </div>`;
+  }).join('');
+
+  list.querySelectorAll('[data-pf-del]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const i = Number(btn.dataset.pfDel);
+      const arr = loadPortfolio();
+      arr.splice(i, 1);
+      savePortfolio(arr);
+      renderPortfolio();
+    });
+  });
+  list.querySelectorAll('[data-pf-sold]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const i = Number(btn.dataset.pfSold);
+      const arr = loadPortfolio();
+      const item = arr[i];
+      if (!item) return;
+      const sell = prompt('Цена продажи за шт (число):', String(Math.round(item.buy * 1.1)));
+      if (sell == null) return;
+      arr.splice(i, 1);
+      savePortfolio(arr);
+      alert('Закрыто. Чистый профит после 5%: ' + formatPrice(Math.round(Number(sell)*0.95 - item.buy)));
+      renderPortfolio();
+    });
+  });
+  list.querySelectorAll('[data-pf-open]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const id = btn.dataset.pfOpen;
+      const arr = loadPortfolio();
+      const item = arr.find(x => x.id === id);
+      if (item) {
+        switchView('market');
+        selectItem({ id: item.id, name: item.name, icon: item.icon, category: '', color: '' });
+      }
+    });
+  });
+}
+$('#pfRefresh')?.addEventListener('click', () => renderPortfolio());
+
+function updatePriceRec() {
+  const box = $('#priceRec');
+  if (!box || !rawLots.length) {
+    box?.classList.add('hidden');
+    return;
+  }
+  const units = rawLots.map(lotUnit).filter(x => x != null && x > 0);
+  if (!units.length) { box.classList.add('hidden'); return; }
+  const minLot = Math.min(...units);
+  const h = (rawHistory || []).map(p => (p.price||0)/(p.amount||1)).filter(x => x>0).sort((a,b)=>a-b);
+  const med = h.length ? h[Math.floor(h.length/2)] : null;
+  // recommend: 1% under min lot, but not below med*0.7 if med exists
+  let suggest = Math.floor(minLot * 0.99);
+  if (med && suggest > med * 1.15) suggest = Math.floor(med * 0.98);
+  $('#prMin').textContent = formatPrice(Math.round(minLot));
+  $('#prSuggest').textContent = formatPrice(suggest);
+  $('#prMed').textContent = med ? formatPrice(Math.round(med)) : '—';
+  const net = suggest * 0.95;
+  $('#prHint').textContent = `Выстави ~${formatPrice(suggest)} · покупатель видит конкуренцию · тебе после 5% ≈ ${formatPrice(Math.round(net))}`;
+  box.classList.remove('hidden');
+}
+
+// greedy filter state
+window._medianCache = null;
+function getSessionMedian() {
+  if (window._medianCache != null) return window._medianCache;
+  const h = (rawHistory || []).map(p => (p.price||0)/(p.amount||1)).filter(x => x>0).sort((a,b)=>a-b);
+  window._medianCache = h.length ? h[Math.floor(h.length/2)] : null;
+  return window._medianCache;
+}
+
+$('#fGreedy')?.addEventListener('change', () => applySort());
