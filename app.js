@@ -1061,7 +1061,7 @@ async function selectItem(item) {
   favBtn.onclick = () => { toggleFav(item); syncStar(); };
 
   $('#suggest').classList.add('hidden');
-  searchInput.value = item.name;
+  if (searchInput) searchInput.value = item.name;
   $('#listTitle').textContent = item.name;
   showLoading(true);
   $('#results').classList.add('hidden');
@@ -1069,8 +1069,8 @@ async function selectItem(item) {
   lotsPage = 0; histPage = 0;
   try {
     const [lotsData, historyData] = await Promise.all([
-      loadLotsPage(item.id, regionSelect.value, 0),
-      loadHistoryPage(item.id, regionSelect.value, 0),
+      loadLotsPage(item.id, regionSelect?.value || 'RU', 0),
+      loadHistoryPage(item.id, regionSelect?.value || 'RU', 0),
     ]);
     rawLots = lotsData.lots || [];
     rawHistory = historyData.prices || [];
@@ -1080,10 +1080,12 @@ async function selectItem(item) {
     $('#results').classList.remove('hidden');
     $('#toolbar').classList.remove('hidden');
     loadChart(item.id); bindChartTouch(); updateFavSearchBtn();
-  $('#itemActions')?.classList.remove('hidden');
-  loadRarityTable(item.id);
-  if ($('#calcBuy') && currentLotsPrice) { /* noop */ }
-
+    $('#itemActions')?.classList.remove('hidden');
+    try { loadRarityTable(item.id); } catch (e) { console.error(e); }
+    try {
+      const lp = rawLots[0] ? (rawLots[0].buyoutPrice || rawLots[0].currentPrice || rawLots[0].startPrice) : null;
+      if (lp && $('#calcBuy')) { $('#calcBuy').value = Math.round(lp); runCalc(); }
+    } catch {}
   } catch (e) { showError(e.message || 'Ошибка'); }
   finally { showLoading(false); }
 }
@@ -1550,4 +1552,36 @@ $$('[data-preset]').forEach(btn => {
       if ($('#minProfit')) { $('#minProfit').value = 8; $('#minProfitVal').textContent = '8%'; }
     }
   });
+});
+
+/* data-watch-delegate */
+document.addEventListener('click', async (e) => {
+  const w = e.target.closest('#watchAddBtn');
+  const b = e.target.closest('#blackAddBtn');
+  if (!w && !b) return;
+  const uid = tgUid();
+  if (!uid) { alert('Открой из Telegram'); return; }
+  if (!currentItem) { alert('Сначала выбери предмет поиском'); return; }
+  try {
+    if (w) {
+      const r = await fetch('/api/user/watchlist', {
+        method:'POST', headers:{'Content-Type':'application/json'},
+        body: JSON.stringify({ user_id: uid, item: currentItem, min_pct: 10 }),
+      });
+      if (!r.ok) throw new Error('Сервер ' + r.status);
+      alert('В вотчлисте: ' + (currentItem.name || currentItem.id));
+      if (typeof loadUserTools === 'function') loadUserTools();
+    }
+    if (b) {
+      const r = await fetch('/api/user/blacklist', {
+        method:'POST', headers:{'Content-Type':'application/json'},
+        body: JSON.stringify({ user_id: uid, item_id: currentItem.id, name: currentItem.name }),
+      });
+      if (!r.ok) throw new Error('Сервер ' + r.status);
+      alert('В ЧС: ' + currentItem.name);
+      if (typeof loadUserTools === 'function') loadUserTools();
+    }
+  } catch (err) {
+    alert(err.message || String(err));
+  }
 });
