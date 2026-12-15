@@ -1733,29 +1733,29 @@ async function loadAdminList() {
   const el = $('#adminList');
   if (!el) return;
   const uid = tgUid();
-  if (!uid) return;
+  if (!uid) { el.classList.add('hidden'); return; }
   try {
     const r = await fetch('/api/admin/list?admin_id=' + uid);
-    if (!r.ok) {
-      el.style.display = 'none';
-      return;
-    }
+    if (!r.ok) { el.classList.add('hidden'); return; }
     const d = await r.json();
-    const lines = [];
-    if (d.admins?.length) lines.push('Админы: ' + d.admins.join(', '));
+    const parts = [];
+    if (d.admins?.length) {
+      parts.push('<div class="al-row"><b>Админы</b>: ' + d.admins.map(x => '<code>'+x+'</code>').join(', ') + '</div>');
+    }
     if (d.subs?.length) {
-      lines.push('Подписки:');
+      parts.push('<div class="al-row"><b>Подписки</b></div>');
       d.subs.forEach(s => {
-        lines.push('  ' + s.user_id + ' · ' + (s.plan || '') + ' · до ' + String(s.until || '').slice(0, 16).replace('T', ' '));
+        const until = String(s.until || '').slice(0, 16).replace('T', ' ');
+        parts.push('<div class="al-row">'+s.user_id+' · '+(s.plan||'')+' · до '+until+'</div>');
       });
     } else {
-      lines.push('Активных подписок нет');
+      parts.push('<div class="al-row muted">Активных подписок нет</div>');
     }
-    el.textContent = lines.join('\n');
-    el.style.display = 'block';
+    el.innerHTML = parts.join('');
+    el.classList.remove('hidden');
   } catch (e) {
     console.error(e);
-    if (el) el.style.display = 'none';
+    el.classList.add('hidden');
   }
 }
 
@@ -1790,4 +1790,3 @@ $('#adminGrantWeek')?.addEventListener('click', () => adminAction('week'));
 $('#adminGrantMonth')?.addEventListener('click', () => adminAction('month'));
 $('#adminRevoke')?.addEventListener('click', () => adminAction('revoke'));
 $('#adminAddAdmin')?.addEventListener('click', () => adminAction('add'));
-$('#adminRefreshList')?.addEventListener('click', loadAdminList);

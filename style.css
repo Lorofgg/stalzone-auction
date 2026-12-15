@@ -1235,3 +1235,31 @@ header {
 .chart-box { overflow: hidden !important; max-width: 100%; }
 .chart-scroll { scrollbar-width: none; }
 .chart-scroll::-webkit-scrollbar { display: none !important; height: 0 !important; }
+
+/* plan buttons equal, no accent highlight */
+.plan-btn, .plan-btn-accent {
+  background: var(--card) !important;
+  box-shadow: inset 0 0 0 1px var(--border) !important;
+  border: none !important;
+  color: var(--text) !important;
+}
+.plan-btn .plan-price { color: #f5c542 !important; }
+.admin-list {
+  margin-top: 10px;
+  padding: 10px 12px !important;
+  border-radius: 12px !important;
+  background: rgba(255,255,255,0.04) !important;
+  border: none !important;
+  font-size: 0.8rem !important;
+  line-height: 1.45 !important;
+  color: var(--muted) !important;
+  white-space: pre-wrap !important;
+  font-family: inherit !important;
+  max-height: 160px;
+  overflow: auto;
+}
+.admin-list.hidden { display: none !important; }
+
+.admin-list .al-row { margin: 2px 0; }
+.admin-list .al-row.muted { opacity: 0.7; }
+.admin-list code { font-size: 0.85em; color: var(--text); }
