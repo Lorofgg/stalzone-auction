@@ -473,7 +473,10 @@ $('#filtersReset')?.addEventListener('click', () => {
   updatePctLabel();
   applySort();
 });
-[fRarity, fUpg].forEach(el => el?.addEventListener('change', applySort));
+[fRarity, fUpg].forEach(el => el?.addEventListener('change', () => {
+  applySort();
+  if (currentItem) loadChart(currentItem.id);
+}));
 [fPctFrom, fPctTo].forEach(el => {
   el?.addEventListener('input', () => {
     // не даём from > to визуально — меняем местами при фильтре
@@ -621,8 +624,6 @@ function nameCell(row) {
   const a = getAdd(row);
   const name = currentItem?.name || '—';
   const rar = rarityShort(row);
-  const rank = currentItem?.color || '';
-  const rankCls = RANK_CLASS[rank] || 'r-default';
   const bits = [];
   if (rar) bits.push(rar.label);
   const upg = getUpg(a);
@@ -630,16 +631,12 @@ function nameCell(row) {
   const pct = getPct(a);
   if (pct != null && !Number.isNaN(pct)) bits.push(pct + '%');
   const sub = bits.length ? bits.join(' · ') : '';
-  let rarCls = rankCls;
-  if (rar) {
-    const map = {
-      '5': 'r-legend', '4': 'r-master', '3': 'r-veteran', '2': 'r-stalker', '1': 'r-newbie',
-      RANK_LEGEND: 'r-legend', RANK_MASTER: 'r-master', RANK_VETERAN: 'r-veteran',
-      RANK_STALKER: 'r-stalker', RANK_NEWBIE: 'r-newbie',
-    };
-    rarCls = map[rar.key] || rankCls;
-  }
-  return `<div class="name-cell"><span class="item-title ${rarCls}">${escapeHtml(name)}</span>${sub ? `<span class="item-subline">${escapeHtml(sub)}</span>` : ''}</div>`;
+  // цвет ТОЛЬКО по редкости лота (qlt), не по рангу предмета из базы
+  const qltCls = {
+    '0': 'qlt-0', '1': 'qlt-1', '2': 'qlt-2', '3': 'qlt-3', '4': 'qlt-4', '5': 'qlt-5',
+  };
+  const rarCls = (rar && qltCls[String(rar.key)]) ? qltCls[String(rar.key)] : 'qlt-0';
+  return `<div class="name-cell"><span class="item-title ${rarCls}">${escapeHtml(name)}</span>${sub ? `<span class="item-subline ${rarCls}">${escapeHtml(sub)}</span>` : ''}</div>`;
 }
 
 function sortLots(list) {
@@ -873,30 +870,67 @@ async function loadChart(itemId) {
       }
       if (batch.length < 200) break;
     }
-    const cutoff = Date.now() - days * 86400000;
-    const pts = [];
+    const now = Date.now();
+    const cutoff = now - days * 86400000;
+    // фильтр редкости из панели, если выбран
+    const rarFilter = fRarity?.value || '';
+    let pts = [];
     for (const p of all) {
-      if (p.price == null) continue;
+      if (p.price == null || p.price <= 0) continue;
       const t = new Date(p.time).getTime();
-      if (!t || Number.isNaN(t) || t < cutoff) continue;
+      if (!t || Number.isNaN(t) || t < cutoff || t > now + 60000) continue;
       const a = p.amount || 1;
-      pts.push({ t: p.time, ts: t, price: Math.round(p.price / a) });
+      const unit = Math.round(p.price / a);
+      if (unit < 1) continue;
+      if (rarFilter) {
+        const add = p.additional || {};
+        const q = add.qlt != null ? String(add.qlt) : '';
+        if (q !== String(rarFilter)) continue;
+      }
+      pts.push({ t: p.time, ts: t, price: unit });
     }
     pts.sort((a, b) => a.ts - b.ts);
+    // убираем выбросы для оси (оставляем точки, но клипаем шкалу)
+    if (pts.length >= 5) {
+      const sorted = pts.map(p => p.price).sort((a, b) => a - b);
+      const lo = sorted[Math.floor(sorted.length * 0.05)];
+      const hi = sorted[Math.floor(sorted.length * 0.95)];
+      // выкидываем совсем безумные (×8 от медианы)
+      const med = sorted[Math.floor(sorted.length / 2)] || 1;
+      pts = pts.filter(p => p.price <= med * 8 && p.price >= med / 8);
+      if (pts.length < 2) {
+        pts = [];
+        for (const p of all) {
+          if (p.price == null) continue;
+          const t = new Date(p.time).getTime();
+          if (!t || t < cutoff) continue;
+          pts.push({ t: p.time, ts: t, price: Math.round(p.price / (p.amount || 1)) });
+        }
+        pts.sort((a, b) => a.ts - b.ts);
+      }
+      pts._yMin = lo;
+      pts._yMax = hi;
+    }
     chartPoints = pts;
     if (pts.length < 2) {
-      empty.textContent = all.length ? ('Мало точек за ' + days + 'д') : 'Нет продаж';
+      empty.textContent = all.length ? ('Мало точек за ' + (days === 1 ? '24ч' : days + 'д')) : 'Нет продаж';
       empty.classList.remove('hidden');
       const ctx = canvas.getContext('2d');
+      ctx.setTransform(1,0,0,1,0,0);
       ctx.clearRect(0, 0, canvas.width, canvas.height);
       return;
     }
     const scroll = $('#chartScroll');
-    const cssW = Math.max(pts.length * 4, (scroll ? scroll.clientWidth : 300), 320);
-    const cssH = 168;
+    const box = $('#chartBox');
+    const cssW = Math.max(
+      (scroll && scroll.clientWidth) || (box && box.clientWidth) || 300,
+      260
+    );
+    const cssH = 180;
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    canvas.style.width = cssW + 'px';
+    canvas.style.width = '100%';
     canvas.style.height = cssH + 'px';
+    canvas.style.maxWidth = '100%';
     canvas.width = Math.round(cssW * dpr);
     canvas.height = Math.round(cssH * dpr);
     const ctx = canvas.getContext('2d');
@@ -917,10 +951,19 @@ function bindChartTouch() {
   const showAt = (clientX) => {
     if (!chartPoints.length) return;
     const rect = canvas.getBoundingClientRect();
-    const x = (clientX - rect.left) * (canvas.width / rect.width);
-    const pad = 12;
-    const i = Math.round(((x - pad) / (canvas.width - pad * 2)) * (chartPoints.length - 1));
-    const idx = Math.max(0, Math.min(chartPoints.length - 1, i));
+    const x = clientX - rect.left;
+    const padL = 40, padR = 12;
+    const plotW = rect.width - padL - padR;
+    const t0 = chartPoints[0].ts;
+    const t1 = chartPoints[chartPoints.length - 1].ts;
+    const tSpan = Math.max(t1 - t0, 1);
+    const ratio = Math.max(0, Math.min(1, (x - padL) / plotW));
+    const target = t0 + ratio * tSpan;
+    let idx = 0, best = Infinity;
+    for (let i = 0; i < chartPoints.length; i++) {
+      const d = Math.abs(chartPoints[i].ts - target);
+      if (d < best) { best = d; idx = i; }
+    }
     drawChart(canvas, chartPoints, idx, canvas.clientWidth, canvas.clientHeight);
     const p = chartPoints[idx];
     const tip = $('#chartTip');
@@ -935,7 +978,7 @@ function bindChartTouch() {
   canvas.addEventListener('pointerdown', (e) => { canvas.setPointerCapture(e.pointerId); showAt(e.clientX); });
   canvas.addEventListener('pointermove', (e) => { if (e.buttons || e.pressure > 0) showAt(e.clientX); });
   canvas.addEventListener('pointerup', () => {
-    if (chartPoints.length) drawChart(canvas, chartPoints, -1);
+    if (chartPoints.length) drawChart(canvas, chartPoints, -1, canvas.clientWidth, canvas.clientHeight);
   });
 }
 bindChartTouch();
@@ -951,34 +994,43 @@ function fmtAxis(n) {
 
 function drawChart(canvas, pts, activeIdx, cssW, cssH) {
   const ctx = canvas.getContext('2d');
-  const w = cssW || canvas.clientWidth || canvas.width;
-  const h = cssH || canvas.clientHeight || 168;
-  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  const w = cssW || canvas.clientWidth || 300;
+  const h = cssH || canvas.clientHeight || 180;
+  // clear in current transform space
+  ctx.clearRect(0, 0, w + 2, h + 2);
   if (!pts || pts.length < 2) return;
 
-  let prices = pts.map(p => p.price).filter(x => x > 0).sort((a, b) => a - b);
-  if (prices.length < 2) prices = pts.map(p => p.price);
-  // мягкий клип выбросов (IQR), чтобы ось не уезжала в космос
-  let min, max;
-  if (prices.length >= 8) {
-    const q1 = prices[Math.floor(prices.length * 0.1)];
-    const q3 = prices[Math.floor(prices.length * 0.9)];
-    min = q1; max = q3;
-    if (max <= min) { min = prices[0]; max = prices[prices.length - 1]; }
-  } else {
+  const prices = pts.map(p => p.price).filter(x => x > 0).sort((a, b) => a - b);
+  let min = pts._yMin != null ? pts._yMin : prices[Math.floor(prices.length * 0.05)];
+  let max = pts._yMax != null ? pts._yMax : prices[Math.floor(prices.length * 0.95)];
+  if (min == null || max == null || max <= min) {
     min = prices[0]; max = prices[prices.length - 1];
   }
-  if (min === max) { min *= 0.95; max *= 1.05; }
+  // небольшой запас
+  const padY = (max - min) * 0.08 || max * 0.05;
+  min = Math.max(0, min - padY);
+  max = max + padY;
 
-  const padL = 36, padR = 10, padT = 14, padB = 16;
+  const t0 = pts[0].ts;
+  const t1 = pts[pts.length - 1].ts;
+  const tSpan = Math.max(t1 - t0, 1);
+
+  const padL = 40, padR = 12, padT = 16, padB = 18;
   const span = max - min || 1;
   const plotW = w - padL - padR;
   const plotH = h - padT - padB;
 
-  ctx.strokeStyle = 'rgba(255,255,255,0.07)';
+  const xOf = (p) => padL + ((p.ts - t0) / tSpan) * plotW;
+  const yOf = (p) => {
+    let y = padT + (1 - (p.price - min) / span) * plotH;
+    return Math.max(padT, Math.min(h - padB, y));
+  };
+
+  // сетка
+  ctx.strokeStyle = 'rgba(255,255,255,0.06)';
   ctx.lineWidth = 1;
-  ctx.fillStyle = '#7a8296';
-  ctx.font = '10px system-ui, sans-serif';
+  ctx.fillStyle = '#8b93a7';
+  ctx.font = '10px system-ui, -apple-system, sans-serif';
   ctx.textAlign = 'right';
   ctx.textBaseline = 'middle';
   for (let i = 0; i < 4; i++) {
@@ -987,33 +1039,53 @@ function drawChart(canvas, pts, activeIdx, cssW, cssH) {
     ctx.moveTo(padL, y);
     ctx.lineTo(w - padR, y);
     ctx.stroke();
-    const val = max - (i / 3) * span;
-    ctx.fillText(fmtAxis(val), padL - 4, y);
+    ctx.fillText(fmtAxis(max - (i / 3) * span), padL - 6, y);
   }
 
   const accent = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#6c8cff';
+
+  // линия только между близкими по времени точками (не тянуть через сутки пустоты огромным V)
+  const maxGap = Math.max(tSpan * 0.15, 3 * 3600 * 1000);
   ctx.strokeStyle = accent;
   ctx.lineWidth = 2;
   ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
   ctx.beginPath();
-  pts.forEach((p, i) => {
-    const x = padL + (i / (pts.length - 1)) * plotW;
-    let y = padT + (1 - (p.price - min) / span) * plotH;
-    y = Math.max(padT, Math.min(h - padB, y));
-    if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
-  });
+  let drawing = false;
+  for (let i = 0; i < pts.length; i++) {
+    const p = pts[i];
+    const x = xOf(p), y = yOf(p);
+    if (i > 0 && (p.ts - pts[i - 1].ts) > maxGap) {
+      drawing = false;
+    }
+    if (!drawing) {
+      ctx.moveTo(x, y);
+      drawing = true;
+    } else {
+      ctx.lineTo(x, y);
+    }
+  }
   ctx.stroke();
+
+  // точки продаж
+  for (let i = 0; i < pts.length; i++) {
+    const p = pts[i];
+    const x = xOf(p), y = yOf(p);
+    ctx.fillStyle = i === activeIdx ? '#fff' : accent;
+    ctx.beginPath();
+    ctx.arc(x, y, i === activeIdx ? 5 : 2.5, 0, Math.PI * 2);
+    ctx.fill();
+  }
 
   if (activeIdx != null && activeIdx >= 0 && activeIdx < pts.length) {
     const p = pts[activeIdx];
-    const x = padL + (activeIdx / (pts.length - 1)) * plotW;
-    let y = padT + (1 - (p.price - min) / span) * plotH;
-    y = Math.max(padT, Math.min(h - padB, y));
-    ctx.strokeStyle = 'rgba(255,255,255,0.3)';
+    const x = xOf(p), y = yOf(p);
+    ctx.strokeStyle = 'rgba(255,255,255,0.25)';
     ctx.lineWidth = 1;
-    ctx.beginPath(); ctx.moveTo(x, padT); ctx.lineTo(x, h - padB); ctx.stroke();
-    ctx.fillStyle = accent;
-    ctx.beginPath(); ctx.arc(x, y, 4.5, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(x, padT);
+    ctx.lineTo(x, h - padB);
+    ctx.stroke();
   }
 }
 
@@ -1217,27 +1289,36 @@ async function refreshProfile() {
   }
   try {
     const r = await fetch('/api/access?user_id=' + uid);
-    const d = await r.json();
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error((d && d.detail) || ('HTTP ' + r.status));
     isPremium = !!d.premium;
+    window.isAdmin = !!d.admin;
     if (st) {
+      st.classList.remove('ok', 'err');
       if (d.admin) {
         st.innerHTML = '👑 Админ — полный доступ';
         st.classList.add('ok');
         $('#adminPanel')?.classList.remove('hidden');
         loadAdminList();
       } else if (d.premium) {
-        st.innerHTML = '✅ Подписка до <b>' + (d.until || '').slice(0, 16).replace('T', ' ') + '</b>';
+        st.innerHTML = '✅ Подписка до <b>' + String(d.until || '').slice(0, 16).replace('T', ' ') + '</b>';
         st.classList.add('ok');
+        $('#adminPanel')?.classList.add('hidden');
       } else {
         st.textContent = 'Подписки нет — Рынок бесплатный, Главная по подписке';
-        st.classList.remove('ok');
+        $('#adminPanel')?.classList.add('hidden');
       }
     }
     const wall = $('#paywall');
     if (wall) wall.classList.toggle('hidden', isPremium);
     loadUserTools();
   } catch (e) {
-    if (st) st.textContent = 'Ошибка статуса (сеть/сервер). Обнови позже.';
+    console.error('access', e);
+    if (st) {
+      st.classList.remove('ok');
+      st.classList.add('err');
+      st.textContent = 'Ошибка статуса: ' + (e.message || 'сеть');
+    }
   }
 }
 
@@ -1355,7 +1436,11 @@ async function loadDeals() {
     const uid = tgUid();
     const r = await fetch(`/api/deals?region=${region}&limit=15${uid ? '&user_id='+uid : ''}`);
     const d = await r.json();
-    homeCache.deals = d.deals || [];
+    homeCache.deals = (d.deals || []).map(x => ({
+      ...x,
+      profit_pct: x.profit_pct != null ? x.profit_pct : x.discount,
+      price: x.price != null ? x.price : x.min_price,
+    }));
     if (activeFeed === 'deals') renderFeedList();
   } catch (e) {
     if (activeFeed === 'deals') {
@@ -1626,3 +1711,5 @@ document.addEventListener('click', async (e) => {
     alert(err.message || String(err));
   }
 });
+
+if ($('#adminList')) $('#adminList').style.display = 'none';

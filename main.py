@@ -570,6 +570,8 @@ async def get_deals(
                         "median": round(med),
                         "profit": round(profit),
                         "discount": round(pct, 1),
+                        "profit_pct": round(pct, 1),
+                        "price": round(min_lot),
                         "lots": len(units),
                         "sold_day": round(len(hunits) / max(1.0, 2.0), 1),
                         "qlt": key if key >= 0 else None,
@@ -1147,8 +1149,8 @@ async def _notify_deals_loop():
 SUBS_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "subs.json")
 ADMINS_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "admins.json")
 PLANS = {
-    "week": {"stars": 50, "days": 7, "title": "STALZONE — 7 дней"},
-    "month": {"stars": 150, "days": 30, "title": "STALZONE — 30 дней"},
+    "week": {"stars": 50, "days": 7, "title": "STALZONE Premium 7 days"},
+    "month": {"stars": 150, "days": 30, "title": "STALZONE Premium 30 days"},
 }
 
 # Стартовые админы из env: ADMIN_IDS=123,456
@@ -1251,14 +1253,22 @@ def grant_sub(user_id: int, plan: str) -> dict:
 
 @app.get("/api/access")
 async def api_access(user_id: int = Query(...)):
-    sub = get_sub(user_id)
-    admin = is_admin(user_id)
-    premium = admin or bool(sub)
+    try:
+        sub = get_sub(user_id)
+    except Exception as e:
+        print("get_sub err", e)
+        sub = None
+    try:
+        admin = is_admin(user_id)
+    except Exception as e:
+        print("is_admin err", e)
+        admin = False
+    premium = bool(admin) or bool(sub)
     return {
         "user_id": user_id,
         "premium": premium,
-        "admin": admin,
-        "until": sub["until"] if sub else ("admin" if admin else None),
+        "admin": bool(admin),
+        "until": (sub.get("until") if sub else None) or ("admin" if admin else None),
         "plan": ("admin" if admin else (sub.get("plan") if sub else None)),
         "free_tabs": ["market"],
         "plans": {

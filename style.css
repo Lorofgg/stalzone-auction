@@ -168,7 +168,13 @@ header h1 span { color: var(--accent); }
   border-radius: 8px; padding: 6px; font-size: 0.78rem; font-weight: 600;
 }
 .range-btn.active { color: var(--text); border-color: var(--accent); }
-#priceChart { display: block; height: auto !important; max-width: none !important; width: auto !important; }
+#priceChart {
+  display: block !important;
+  width: 100% !important;
+  max-width: 100% !important;
+  height: 180px !important;
+  touch-action: none;
+}
 .chart-empty { text-align: center; font-size: 0.78rem; color: var(--muted); padding: 20px 0; }
 
 .results {
@@ -220,8 +226,8 @@ th.col-end { text-align: right; }
 .r-newbie { color: #9ad07a; }
 .r-stalker { color: #7ec8e8; }
 .r-veteran { color: #c9a0e8; }
-.r-master { color: #f0c060; }
-.r-legend { color: #ff8a8a; }
+.r-master { color: #ff3b4a; }  /* искл */
+.r-legend { color: #ffd24a; }  /* лег */
 .r-season { color: #f0a0c0; }
 tr.best td { background: var(--best); }
 .price { color: var(--price); font-weight: 600; }
@@ -396,10 +402,11 @@ body.suggest-open .filters-panel {
   scroll-snap-align: start;
 }
 .chart-scroll {
-  overflow-x: auto;
-  overflow-y: hidden;
-  -webkit-overflow-scrolling: touch;
-  width: 100%;
+  overflow-x: hidden !important;
+  overflow-y: hidden !important;
+  width: 100% !important;
+  max-width: 100% !important;
+  -webkit-overflow-scrolling: auto;
   border-radius: 10px;
   background: #0a0a0e;
 }
@@ -1049,7 +1056,13 @@ header {
 .chart-box {
   padding: 10px 8px 12px !important;
 }
-#priceChart { display: block; height: auto !important; max-width: none !important; width: auto !important; }
+#priceChart {
+  display: block !important;
+  width: 100% !important;
+  max-width: 100% !important;
+  height: 180px !important;
+  touch-action: none;
+}
 .chart-tip {
   display: flex;
   justify-content: space-between;
@@ -1200,3 +1213,25 @@ header {
 #viewProfile .profile-card {
   margin-bottom: 8px;
 }
+
+/* редкости STALZONE: искл=красный, лег=жёлтый */
+.qlt-0 { color: #d0d4de !important; }           /* обычный */
+.qlt-1 { color: #5dce4a !important; }           /* необычный */
+.qlt-2 { color: #4aa3ff !important; }           /* особый */
+.qlt-3 { color: #c46bff !important; }           /* редкий */
+.qlt-4 { color: #ff3b4a !important; }           /* исключительный — красный */
+.qlt-5 { color: #ffd24a !important; }           /* легендарный — жёлтый */
+.item-title.qlt-4, .item-title.qlt-5 { font-weight: 700; }
+.item-subline { opacity: 0.9; font-size: 0.75rem; }
+.item-subline.qlt-4 { color: #ff6b76 !important; }
+.item-subline.qlt-5 { color: #ffe08a !important; }
+.profile-status.err {
+  color: #ff8a8a !important;
+  box-shadow: inset 0 0 0 1px rgba(255,100,100,0.35) !important;
+}
+#adminList:empty, #adminList { min-height: 0; }
+#adminList:empty { display: none !important; padding: 0 !important; border: none !important; background: transparent !important; }
+
+.chart-box { overflow: hidden !important; max-width: 100%; }
+.chart-scroll { scrollbar-width: none; }
+.chart-scroll::-webkit-scrollbar { display: none !important; height: 0 !important; }
