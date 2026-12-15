@@ -24,6 +24,7 @@ function switchView(v) {
     if (v === 'home') {
       try { closeMenu(); } catch {}
       loadHome();
+      try { loadMovers(); } catch {}
     }
     if (v === 'profile') {
       try { refreshProfile(); } catch {}
@@ -509,6 +510,12 @@ function showError(msg) {
   $('#results').classList.add('hidden');
   $('#toolbar').classList.add('hidden');
 }
+const fmt = (n) => formatPrice(n);
+function fmtTime(t) {
+  if (!t) return '—';
+  const d = new Date(t);
+  return d.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
+}
 function formatPrice(n) {
   if (n == null || n === 0) return '—';
   return Number(n).toLocaleString('ru-RU') + ' ₽';
@@ -634,14 +641,18 @@ function nameCell(row) {
   const a = getAdd(row);
   const name = currentItem?.name || '—';
   const rar = rarityShort(row);
-  const bits = [];
-  if (rar) bits.push(rar.label);
-  const upg = getUpg(a);
-  if (upg != null && upg !== '') bits.push('+' + upg);
   const pct = getPct(a);
-  if (pct != null && !Number.isNaN(pct)) bits.push(pct + '%');
+  const upg = getUpg(a);
+  const bits = [];
+  if (rar) {
+    let s = rar.label;
+    if (pct != null && !Number.isNaN(pct)) s += '/' + (Number(pct) % 1 ? Number(pct).toFixed(2) : String(pct)) + '%';
+    bits.push(s);
+  } else if (pct != null && !Number.isNaN(pct)) {
+    bits.push(Number(pct).toFixed(2) + '%');
+  }
+  if (upg != null && upg !== '') bits.push('+' + upg);
   const sub = bits.length ? bits.join(' · ') : '';
-  // цвет ТОЛЬКО по редкости лота (qlt), не по рангу предмета из базы
   const qltCls = {
     '0': 'qlt-0', '1': 'qlt-1', '2': 'qlt-2', '3': 'qlt-3', '4': 'qlt-4', '5': 'qlt-5',
   };
@@ -1097,13 +1108,13 @@ function drawChart(canvas, pts, activeIdx, cssW, cssH) {
   }
   ctx.stroke();
 
-  // точки продаж
-  for (let i = 0; i < pts.length; i++) {
-    const p = pts[i];
+  // точки только при наведении (active), линия без огромных кругов
+  if (activeIdx != null && activeIdx >= 0 && activeIdx < pts.length) {
+    const p = pts[activeIdx];
     const x = xOf(p), y = yOf(p);
-    ctx.fillStyle = i === activeIdx ? '#fff' : accent;
+    ctx.fillStyle = '#fff';
     ctx.beginPath();
-    ctx.arc(x, y, i === activeIdx ? 5 : 2.5, 0, Math.PI * 2);
+    ctx.arc(x, y, 3.5, 0, Math.PI * 2);
     ctx.fill();
   }
 
@@ -1412,8 +1423,8 @@ function renderFeedList() {
       return `<div class="feed-card" data-id="${item.id}">
         <div class="fc-icon">${feedIconHtml(item)}</div>
         <div class="fc-body"><div class="fc-name">${name}</div>
-          <div class="fc-meta">${fmt(r.price)} → ${fmt(r.median)}</div></div>
-        <div class="fc-right"><div class="fc-price">${fmt(r.price)}</div>
+          <div class="fc-meta">${formatPrice(r.price)} → ${formatPrice(r.median)}</div></div>
+        <div class="fc-right"><div class="fc-price">${formatPrice(r.price)}</div>
           <div class="fc-badge">+${pct.toFixed(0)}%</div></div></div>`;
     }
     if (activeFeed === 'ending') {
@@ -1421,21 +1432,21 @@ function renderFeedList() {
         <div class="fc-icon">${feedIconHtml(item)}</div>
         <div class="fc-body"><div class="fc-name">${name}</div>
           <div class="fc-meta">до ${fmtTime(r.endTime)}</div></div>
-        <div class="fc-right"><div class="fc-price">${fmt(r.price)}</div></div></div>`;
+        <div class="fc-right"><div class="fc-price">${formatPrice(r.price)}</div></div></div>`;
     }
     if (activeFeed === 'newest') {
       return `<div class="feed-card" data-id="${item.id}">
         <div class="fc-icon">${feedIconHtml(item)}</div>
         <div class="fc-body"><div class="fc-name">${name}</div>
           <div class="fc-meta">только что</div></div>
-        <div class="fc-right"><div class="fc-price">${fmt(r.price)}</div></div></div>`;
+        <div class="fc-right"><div class="fc-price">${formatPrice(r.price)}</div></div></div>`;
     }
     if (activeFeed === 'stacks') {
       return `<div class="feed-card" data-id="${item.id}">
         <div class="fc-icon">${feedIconHtml(item)}</div>
         <div class="fc-body"><div class="fc-name">${name}</div>
-          <div class="fc-meta">×${r.amount} · ${fmt(r.unit)}/шт</div></div>
-        <div class="fc-right"><div class="fc-price">${fmt(r.price)}</div></div></div>`;
+          <div class="fc-meta">×${r.amount} · ${formatPrice(r.unit)}/шт</div></div>
+        <div class="fc-right"><div class="fc-price">${formatPrice(r.price)}</div></div></div>`;
     }
     // liquid
     return `<div class="feed-card" data-id="${item.id}">
@@ -1907,6 +1918,8 @@ async function renderPortfolio() {
   set('pfCurrent', formatPrice(Math.round(current)));
   set('pfProfit', (profitAll>=0?'+':'') + formatPrice(Math.round(profitAll)), profitAll>=0?'up':'down');
   set('pfRoi', (roiAll>=0?'+':'') + roiAll.toFixed(1) + '%', roiAll>=0?'up':'down');
+  const balEl = $('#pfBalance');
+  if (balEl) balEl.textContent = formatPrice(pfBalance());
 
   list.innerHTML = rows.map(({ p, mark, profit, roi }, idx) => {
     const icon = p.icon
@@ -1999,3 +2012,86 @@ function getSessionMedian() {
 }
 
 $('#fGreedy')?.addEventListener('change', () => applySort());
+
+window.fmt = (n) => formatPrice(n);
+if (typeof fmtTime !== 'function') { function fmtTime(t){ if(!t) return '—'; const d=new Date(t); return d.toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'}); } }
+
+
+/* portfolio balance + manual */
+function pfBalance() {
+  try { return Number(localStorage.getItem('sz_pf_balance') || 0) || 0; } catch { return 0; }
+}
+function setPfBalance(n) {
+  localStorage.setItem('sz_pf_balance', String(Math.max(0, Math.round(Number(n)||0))));
+}
+$('#pfBalSave')?.addEventListener('click', () => {
+  const v = $('#pfBalInput')?.value;
+  setPfBalance(v);
+  const el = $('#pfBalance');
+  if (el) el.textContent = formatPrice(pfBalance());
+});
+$('#pfManualAdd')?.addEventListener('click', () => {
+  const name = ($('#pfManName')?.value || '').trim();
+  const buy = Number($('#pfManBuy')?.value);
+  const amount = Number($('#pfManAmt')?.value) || 1;
+  if (!name || !buy || buy <= 0) return alert('Имя и цена покупки');
+  // try resolve id by search
+  (async () => {
+    let id = name, icon = '';
+    try {
+      const r = await fetch('/api/search?q=' + encodeURIComponent(name) + '&limit=5');
+      const d = await r.json();
+      const hit = (d.items || d.results || []).find(x => (x.name||'').toLowerCase() === name.toLowerCase())
+        || (d.items || d.results || [])[0];
+      if (hit) { id = hit.id; icon = hit.icon || ''; }
+    } catch {}
+    addToPortfolio({ id, name: hitName(name, id), icon, buy, amount });
+    function hitName(n, i) { return n; }
+    $('#pfManName').value = '';
+    $('#pfManBuy').value = '';
+    renderPortfolio();
+  })();
+});
+
+
+/* ===== WAVE 2: movers + watchlist target ===== */
+async function loadMovers() {
+  const list = $('#moversList');
+  if (!list) return;
+  list.innerHTML = '<p class="home-hint">Считаем…</p>';
+  try {
+    const region = regionSelect?.value || 'RU';
+    const r = await fetch('/api/movers?region=' + region + '&limit=8');
+    const d = await r.json().catch(() => ({}));
+    const rows = d.movers || [];
+    if (!rows.length) {
+      list.innerHTML = '<p class="home-hint">Пока нет данных по движению</p>';
+      return;
+    }
+    list.innerHTML = rows.map(m => {
+      const ch = m.change_pct || 0;
+      const cls = ch >= 0 ? 'up' : 'down';
+      const sign = ch >= 0 ? '+' : '';
+      const icon = m.item?.icon ? `<img src="${ICON_BASE}${m.item.icon}" alt=""/>` : `<span class="pf-fb">${(m.item?.name||'?')[0]}</span>`;
+      return `<button type="button" class="mover-row" data-id="${m.item?.id||''}">
+        <div class="mover-ico">${icon}</div>
+        <div class="mover-body"><div class="mover-name">${escapeHtml(m.item?.name||'')}</div>
+          <div class="mover-meta">${formatPrice(m.price_now)} · было ${formatPrice(m.price_was)}</div></div>
+        <div class="mover-chg ${cls}">${sign}${ch.toFixed(1)}%</div>
+      </button>`;
+    }).join('');
+    list.querySelectorAll('.mover-row').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const id = btn.dataset.id;
+        const row = rows.find(x => x.item?.id === id);
+        if (row?.item) openItemFromHome(row.item);
+      });
+    });
+  } catch (e) {
+    list.innerHTML = '<p class="home-hint">Не удалось загрузить</p>';
+  }
+}
+$('#moversRefresh')?.addEventListener('click', loadMovers);
+
+// hook home load
+const _loadHomeOld = typeof loadHome === 'function' ? loadHome : null;

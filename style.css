@@ -1651,3 +1651,42 @@ input:focus {
 .greedy-toggle input { width: 16px; height: 16px; }
 
 .name-cell .buy-lot-btn { margin-top: 6px; }
+
+/* admin ONLY on profile */
+#adminPanel { display: none !important; }
+#viewProfile:not(.hidden) #adminPanel:not(.hidden) { display: block !important; }
+#viewHome #adminPanel, #viewMarket #adminPanel, #viewPortfolio #adminPanel { display: none !important; }
+
+/* compact item names */
+.item-title { font-size: 0.82rem !important; line-height: 1.2; display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 42vw; }
+.item-subline { font-size: 0.68rem !important; opacity: 0.9; }
+.buy-lot-btn { font-size: 0.7rem !important; padding: 4px 8px !important; margin-top: 4px !important; }
+.col-name { max-width: 46vw; }
+
+.pf-balance-row {
+  display: flex; align-items: center; gap: 10px; margin-bottom: 12px;
+  background: var(--card); border-radius: 14px; padding: 12px; border: 1px solid var(--border);
+}
+.pf-bal-box { flex: 1; }
+.pf-bal-box b { display: block; font-size: 1.1rem; margin-top: 2px; color: #f0b429; }
+.pf-bal-edit { display: flex; gap: 6px; align-items: center; }
+.pf-bal-edit input { width: 100px; }
+.pf-manual { margin-bottom: 12px; }
+.pf-manual .btn-primary { width: 100%; margin-top: 8px; }
+
+.movers-box { margin: 14px 0; }
+.movers-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+.movers-head h3 { font-size: 0.95rem; font-weight: 750; }
+.movers-list { display: flex; flex-direction: column; gap: 8px; }
+.mover-row {
+  display: grid; grid-template-columns: 40px 1fr auto; gap: 10px; align-items: center;
+  width: 100%; text-align: left; border: 1px solid var(--border);
+  background: var(--card); border-radius: 14px; padding: 10px; color: var(--text);
+}
+.mover-ico img, .mover-ico .pf-fb { width: 40px; height: 40px; border-radius: 10px; object-fit: contain; background: #0c1016; }
+.mover-name { font-weight: 700; font-size: 0.85rem; }
+.mover-meta { font-size: 0.7rem; color: var(--muted); }
+.mover-chg { font-weight: 800; font-size: 0.9rem; }
+.mover-chg.up { color: #3dff9a; }
+.mover-chg.down { color: #ff5c6a; }
+.home-section-title { font-size: 0.95rem; margin: 14px 0 8px; }

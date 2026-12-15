@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>STALZONE Аукцион</title>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
-  <link rel="stylesheet" href="/static/style.css?v=51" />
+  <link rel="stylesheet" href="/static/style.css?v=53" />
 </head>
 <body>
   <div class="app">
@@ -77,7 +77,14 @@
         </div>
 
         <div class="home-fav-block">
-          <div class="home-head"><h2>Избранное</h2></div>
+          <div class="home-head"><h2></div>
+      <div class="movers-box" id="moversBox">
+        <div class="movers-head"><h3>Топ движения 24ч</h3>
+          <button type="button" class="btn-ghost" id="moversRefresh">↻</button>
+        </div>
+        <div id="moversList" class="movers-list"><p class="home-hint">Загрузка…</p></div>
+      </div>
+      <h3 class="home-section-title">Избранное</h2></div>
           <p class="home-hint">☆ у поиска на Рынке</p>
           <div id="favList" class="feed-list feed-list-h"></div>
         </div>
@@ -277,8 +284,29 @@
           </div>
         </div>
       </div>
+      <div class="pf-balance-row">
+        <div class="pf-bal-box">
+          <span class="pf-stat-l">Баланс</span>
+          <b id="pfBalance">—</b>
+        </div>
+        <div class="pf-bal-edit">
+          <input type="number" id="pfBalInput" placeholder="Сумма" />
+          <button type="button" class="btn-ghost" id="pfBalSave">OK</button>
+        </div>
+      </div>
+      <div class="pf-manual tool-card">
+        <div class="tool-title">Добавить вручную</div>
+        <div class="tool-row">
+          <input type="text" id="pfManName" placeholder="Название предмета" />
+        </div>
+        <div class="tool-row">
+          <input type="number" id="pfManBuy" placeholder="Цена за шт" />
+          <input type="number" id="pfManAmt" placeholder="Кол-во" value="1" />
+        </div>
+        <button type="button" class="btn-primary" id="pfManualAdd">В портфель</button>
+      </div>
       <div id="pfList" class="pf-list">
-        <p class="home-hint">Пока пусто. На рынке нажми «Купил» на лоте.</p>
+        <p class="home-hint">Пока пусто. «Купил» на лоте или добавь вручную.</p>
       </div>
     </section>
 
@@ -386,6 +414,6 @@
       </button>
     </nav>
 
-  <script src="/static/app.js?v=51"></script>
+  <script src="/static/app.js?v=53"></script>
 </body>
 </html>

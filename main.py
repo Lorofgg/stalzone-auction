@@ -1251,6 +1251,63 @@ def grant_sub(user_id: int, plan: str) -> dict:
     return {"until": until.isoformat(), "plan": plan}
 
 
+
+
+@app.get("/api/movers")
+async def api_movers(region: str = Query("RU"), limit: int = Query(8, ge=1, le=20)):
+    """Топ движения цен за ~24ч по выборке предметов."""
+    import asyncio, time
+    sample = _pick_sample(min(12, max(6, limit + 2)))
+    out = []
+    for i in range(0, len(sample), 3):
+        chunk = sample[i : i + 3]
+        results = await asyncio.gather(*[_fetch_lots_hist(region, it) for it in chunk])
+        for it, lots_data, hist_data in results:
+            if not hist_data:
+                continue
+            prices = hist_data.get("prices") or []
+            if len(prices) < 4:
+                continue
+            now = time.time()
+            day = []
+            older = []
+            for p in prices:
+                if not p.get("price"):
+                    continue
+                try:
+                    ts = datetime.fromisoformat(str(p["time"]).replace("Z", "+00:00")).timestamp()
+                except Exception:
+                    continue
+                unit = p["price"] / max(1, p.get("amount") or 1)
+                if now - ts <= 86400:
+                    day.append(unit)
+                elif now - ts <= 86400 * 3:
+                    older.append(unit)
+            if len(day) < 2 or len(older) < 2:
+                # fallback: first half vs second half
+                units = [p["price"] / max(1, p.get("amount") or 1) for p in prices if p.get("price")]
+                if len(units) < 4:
+                    continue
+                mid = len(units) // 2
+                older, day = units[:mid], units[mid:]
+            day_s = sorted(day)
+            old_s = sorted(older)
+            now_p = day_s[len(day_s) // 2]
+            was_p = old_s[len(old_s) // 2]
+            if was_p <= 0:
+                continue
+            ch = (now_p - was_p) / was_p * 100
+            if abs(ch) < 3:
+                continue
+            out.append({
+                "item": pack_item(it),
+                "price_now": round(now_p),
+                "price_was": round(was_p),
+                "change_pct": round(ch, 1),
+            })
+    out.sort(key=lambda x: abs(x["change_pct"]), reverse=True)
+    return {"region": region, "movers": out[:limit]}
+
 @app.get("/api/access")
 async def api_access(user_id: int = Query(...)):
     try:
