@@ -767,7 +767,62 @@ async def market_feed(
 
 
 # --- Telegram alerts ---
+
 _ALERT_SUBS: dict = {}
+USER_DATA_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "user_data.json")
+
+
+def _load_user_data() -> dict:
+    import json
+    try:
+        if os.path.exists(USER_DATA_FILE):
+            with open(USER_DATA_FILE, "r", encoding="utf-8") as f:
+                return json.load(f)
+    except Exception as e:
+        print("user_data load", e)
+    return {}
+
+
+def _save_user_data(data: dict) -> None:
+    import json
+    try:
+        with open(USER_DATA_FILE, "w", encoding="utf-8") as f:
+            json.dump(data, f, ensure_ascii=False, indent=2)
+    except Exception as e:
+        print("user_data save", e)
+
+
+def _user_bucket(uid) -> dict:
+    data = _load_user_data()
+    key = str(uid)
+    if key not in data:
+        data[key] = {
+            "watchlist": [],
+            "blacklist": [],
+            "quiet": {"on": False, "from": 23, "to": 8},
+            "journal": [],
+        }
+        _save_user_data(data)
+    return data[key]
+
+
+def _in_quiet_hours(uid) -> bool:
+    b = _user_bucket(uid)
+    q = b.get("quiet") or {}
+    if not q.get("on"):
+        return False
+    try:
+        now_h = datetime.now(timezone.utc).astimezone(
+            timezone(timedelta(hours=3))
+        ).hour  # MSK
+        a, b_ = int(q.get("from", 23)), int(q.get("to", 8))
+        if a == b_:
+            return False
+        if a < b_:
+            return a <= now_h < b_
+        return now_h >= a or now_h < b_
+    except Exception:
+        return False
 
 
 @app.post("/api/alerts/register")
@@ -777,55 +832,313 @@ async def alerts_register(payload: dict):
         raise HTTPException(400, "chat_id required")
     min_pct = float(payload.get("min_pct") or 10)
     on = bool(payload.get("on", True))
-    _ALERT_SUBS[int(chat_id)] = {"min_pct": min_pct, "on": on}
+    prev = _ALERT_SUBS.get(int(chat_id)) or {}
+    _ALERT_SUBS[int(chat_id)] = {
+        "min_pct": min_pct,
+        "on": on,
+        "last_ids": prev.get("last_ids") or [],
+    }
     return {"ok": True, "chat_id": int(chat_id), "min_pct": min_pct, "on": on}
 
 
 @app.get("/api/alerts/status")
 async def alerts_status(chat_id: int = Query(...)):
     sub = _ALERT_SUBS.get(int(chat_id))
+    bucket = _user_bucket(chat_id)
     if not sub:
-        return {"on": False, "min_pct": 10, "registered": False}
-    return {"on": sub["on"], "min_pct": sub["min_pct"], "registered": True}
+        return {
+            "on": False,
+            "min_pct": 10,
+            "registered": False,
+            "quiet": bucket.get("quiet"),
+        }
+    return {
+        "on": sub["on"],
+        "min_pct": sub["min_pct"],
+        "registered": True,
+        "quiet": bucket.get("quiet"),
+    }
+
+
+@app.get("/api/user/settings")
+async def user_settings(user_id: int = Query(...)):
+    b = _user_bucket(user_id)
+    return {
+        "watchlist": b.get("watchlist") or [],
+        "blacklist": b.get("blacklist") or [],
+        "quiet": b.get("quiet") or {"on": False, "from": 23, "to": 8},
+        "journal": (b.get("journal") or [])[-30:],
+    }
+
+
+@app.post("/api/user/watchlist")
+async def user_watchlist(payload: dict):
+    uid = payload.get("user_id")
+    if not uid:
+        raise HTTPException(400, "user_id required")
+    data = _load_user_data()
+    key = str(uid)
+    b = data.get(key) or _user_bucket(uid)
+    action = payload.get("action") or "add"
+    if action == "set":
+        b["watchlist"] = payload.get("items") or []
+    elif action == "remove":
+        iid = payload.get("item_id")
+        b["watchlist"] = [w for w in (b.get("watchlist") or []) if w.get("id") != iid]
+    else:
+        item = payload.get("item") or {}
+        if not item.get("id"):
+            raise HTTPException(400, "item required")
+        wl = [w for w in (b.get("watchlist") or []) if w.get("id") != item["id"]]
+        wl.append({
+            "id": item["id"],
+            "name": item.get("name") or item["id"],
+            "max_price": payload.get("max_price"),
+            "min_pct": payload.get("min_pct") or 10,
+            "qlt": payload.get("qlt"),
+        })
+        b["watchlist"] = wl[-30:]
+    data[key] = b
+    _save_user_data(data)
+    return {"ok": True, "watchlist": b["watchlist"]}
+
+
+@app.post("/api/user/blacklist")
+async def user_blacklist(payload: dict):
+    uid = payload.get("user_id")
+    if not uid:
+        raise HTTPException(400, "user_id required")
+    data = _load_user_data()
+    key = str(uid)
+    b = data.get(key) or _user_bucket(uid)
+    action = payload.get("action") or "add"
+    iid = payload.get("item_id")
+    name = payload.get("name") or iid
+    bl = b.get("blacklist") or []
+    if action == "remove":
+        bl = [x for x in bl if x.get("id") != iid]
+    else:
+        bl = [x for x in bl if x.get("id") != iid]
+        bl.append({"id": iid, "name": name})
+        bl = bl[-50:]
+    b["blacklist"] = bl
+    data[key] = b
+    _save_user_data(data)
+    return {"ok": True, "blacklist": bl}
+
+
+@app.post("/api/user/quiet")
+async def user_quiet(payload: dict):
+    uid = payload.get("user_id")
+    if not uid:
+        raise HTTPException(400, "user_id required")
+    data = _load_user_data()
+    key = str(uid)
+    b = data.get(key) or _user_bucket(uid)
+    b["quiet"] = {
+        "on": bool(payload.get("on")),
+        "from": int(payload.get("from", 23)),
+        "to": int(payload.get("to", 8)),
+    }
+    data[key] = b
+    _save_user_data(data)
+    return {"ok": True, "quiet": b["quiet"]}
+
+
+@app.post("/api/user/journal")
+async def user_journal(payload: dict):
+    uid = payload.get("user_id")
+    if not uid:
+        raise HTTPException(400, "user_id required")
+    data = _load_user_data()
+    key = str(uid)
+    b = data.get(key) or _user_bucket(uid)
+    entry = {
+        "ts": datetime.now(timezone.utc).isoformat(),
+        "name": payload.get("name") or "?",
+        "buy": payload.get("buy"),
+        "sell": payload.get("sell"),
+        "note": payload.get("note") or "",
+    }
+    try:
+        buy, sell = float(entry["buy"] or 0), float(entry["sell"] or 0)
+        entry["profit"] = round(sell * 0.95 - buy)
+        entry["pct"] = round((entry["profit"] / buy) * 100, 1) if buy else 0
+    except Exception:
+        entry["profit"] = 0
+        entry["pct"] = 0
+    j = b.get("journal") or []
+    j.append(entry)
+    b["journal"] = j[-50:]
+    data[key] = b
+    _save_user_data(data)
+    return {"ok": True, "entry": entry, "journal": b["journal"]}
+
+
+@app.get("/api/item/stats")
+async def item_stats(item_id: str = Query(...), region: str = Query("RU")):
+    """Медианы по редкостям + подсказка профита."""
+    try:
+        hist = await api_get(
+            f"/{region}/auction/{item_id}/history",
+            params={"limit": 100, "offset": 0},
+        )
+    except Exception as e:
+        raise HTTPException(502, str(e)[:200])
+    rows = hist.get("prices") or hist.get("history") or []
+    by_q: dict = {}
+    for h in rows:
+        add = h.get("additional") or {}
+        q = add.get("qlt")
+        if q is None:
+            q = "_"
+        price = h.get("price") or h.get("buyoutPrice") or 0
+        amt = h.get("amount") or 1
+        try:
+            unit = float(price) / max(int(amt), 1)
+        except Exception:
+            continue
+        if unit <= 0:
+            continue
+        by_q.setdefault(str(q), []).append(unit)
+
+    def med(arr):
+        arr = sorted(arr)
+        if not arr:
+            return None
+        m = len(arr) // 2
+        return arr[m] if len(arr) % 2 else (arr[m - 1] + arr[m]) / 2
+
+    qlt_names = {
+        "0": "Обычный", "1": "Необычный", "2": "Особый",
+        "3": "Редкий", "4": "Исключительный", "5": "Легендарный", "_": "Все",
+    }
+    table = []
+    for q, arr in sorted(by_q.items(), key=lambda x: x[0]):
+        m = med(arr)
+        table.append({
+            "qlt": q,
+            "name": qlt_names.get(str(q), str(q)),
+            "median": round(m) if m else None,
+            "min": round(min(arr)),
+            "max": round(max(arr)),
+            "sales": len(arr),
+        })
+    return {"item_id": item_id, "region": region, "by_rarity": table}
+
+
+async def _send_deal_alert(chat_id: int, deal: dict, title: str = "Выгодный лот"):
+    item = deal.get("item") or {}
+    name = item.get("name") or "?"
+    pct = deal.get("profit_pct") or deal.get("discount") or 0
+    price = deal.get("price") or deal.get("min_price")
+    median = deal.get("median")
+    rar = deal.get("rarity") or ""
+    caption = (
+        f"🔥 <b>{title}</b>\n"
+        f"<b>{name}</b>"
+        + (f" · {rar}" if rar else "")
+        + f"\n💰 Лот: <b>{fmt_money(price)}</b>"
+        + (f"\n📊 Медиана: {fmt_money(median)}" if median else "")
+        + f"\n📈 Профит: <b>+{float(pct):.0f}%</b> после 5%"
+    )
+    icon = item_icon_url(item)
+    try:
+        if icon:
+            await bot.send_photo(chat_id, photo=icon, caption=caption)
+        else:
+            await bot.send_message(chat_id, caption)
+    except Exception as e:
+        print("photo fail", e)
+        try:
+            await bot.send_message(chat_id, caption)
+        except Exception as e2:
+            print("msg fail", chat_id, e2)
 
 
 async def _notify_deals_loop():
     import asyncio
     while True:
         try:
-            await asyncio.sleep(120)
+            await asyncio.sleep(90)
             if not bot or not _ALERT_SUBS:
                 continue
             try:
-                deals_resp = await get_deals(region="RU", limit=15)
+                deals_resp = await get_deals(region="RU", limit=20)
             except Exception:
                 continue
             deals = deals_resp.get("deals") or []
             for chat_id, sub in list(_ALERT_SUBS.items()):
                 if not sub.get("on"):
                     continue
-                min_pct = sub.get("min_pct") or 10
-                hits = [d for d in deals if d.get("discount", 0) >= min_pct][:5]
+                if _in_quiet_hours(chat_id):
+                    continue
+                if not has_premium(chat_id) and not is_admin(chat_id):
+                    continue
+                min_pct = float(sub.get("min_pct") or 10)
+                bucket = _user_bucket(chat_id)
+                bl = {x.get("id") for x in (bucket.get("blacklist") or [])}
+                last = set(sub.get("last_ids") or [])
+                hits = []
+                for d in deals:
+                    it = d.get("item") or {}
+                    if it.get("id") in bl:
+                        continue
+                    pct = d.get("profit_pct") if d.get("profit_pct") is not None else d.get("discount")
+                    try:
+                        pct = float(pct or 0)
+                    except Exception:
+                        pct = 0
+                    if pct < min_pct:
+                        continue
+                    key = f"{it.get('id')}:{d.get('price') or d.get('min_price')}"
+                    if key in last:
+                        continue
+                    hits.append((key, d, pct))
+                hits.sort(key=lambda x: -x[2])
+                hits = hits[:3]
                 if not hits:
                     continue
-                lines = ["<b>Выгодные лоты</b> (≥{:.0f}%)".format(min_pct)]
-                for d in hits:
-                    name = (d.get("item") or {}).get("name") or "?"
-                    rar = d.get("rarity") or ""
-                    lines.append(
-                        "• {name}{rar}: лот {lot} · +{pct}%".format(
-                            name=name,
-                            rar=(" [" + rar + "]") if rar else "",
-                            lot=d.get("min_price"),
-                            pct=d.get("discount"),
+                new_last = list(last)
+                for key, d, _ in hits:
+                    await _send_deal_alert(chat_id, d)
+                    new_last.append(key)
+                sub["last_ids"] = new_last[-40:]
+                _ALERT_SUBS[chat_id] = sub
+
+                # вотчлист-снайпер
+                for w in (bucket.get("watchlist") or [])[:10]:
+                    try:
+                        data = await api_get(
+                            f"/RU/auction/{w['id']}/lots",
+                            params={"limit": 5, "offset": 0, "sort": "buyout_price", "order": "asc"},
                         )
-                    )
-                try:
-                    await bot.send_message(chat_id, "\n".join(lines))
-                except Exception as e:
-                    print("notify error", chat_id, e)
+                    except Exception:
+                        continue
+                    lots = data.get("lots") or []
+                    if not lots:
+                        continue
+                    unit = lot_unit_price(lots[0])
+                    if not unit:
+                        continue
+                    max_p = w.get("max_price")
+                    if max_p and unit > float(max_p):
+                        continue
+                    deal = {
+                        "item": {"id": w["id"], "name": w.get("name"), "icon": ""},
+                        "price": unit,
+                        "profit_pct": w.get("min_pct") or min_pct,
+                        "median": max_p,
+                    }
+                    # enrich icon from index
+                    for it in ITEM_INDEX:
+                        if it["id"] == w["id"]:
+                            deal["item"] = pack_item(it)
+                            break
+                    await _send_deal_alert(chat_id, deal, title="Вотчлист")
         except Exception as e:
             print("notify loop", e)
+
 
 
 

@@ -164,6 +164,11 @@
       </div>
 
       <!-- график -->
+      <div class="item-actions hidden" id="itemActions">
+        <button type="button" class="btn-ghost" id="watchAddBtn">★ Вотчлист</button>
+        <button type="button" class="btn-ghost" id="blackAddBtn">Скрыть</button>
+      </div>
+      <div id="rarityTable" class="rarity-table hidden"></div>
       <div id="chartBox" class="chart-box hidden">
         <div class="chart-ranges">
           <button type="button" class="range-btn" data-range="day">24ч</button>
@@ -257,6 +262,57 @@
         </div>
         <p class="home-hint">⭐ Stars в приложении · Рынок бесплатно</p>
         <button type="button" id="profileRefresh" class="btn-ghost">Обновить статус</button>
+
+        
+        <div class="tools-panel">
+          <h3>Инструменты</h3>
+          <div class="tool-card">
+            <div class="tool-title">Калькулятор профита</div>
+            <div class="tool-row">
+              <label>Купил за<input type="number" id="calcBuy" placeholder="100000" /></label>
+              <label>Медиана / цель<input type="number" id="calcSell" placeholder="130000" /></label>
+            </div>
+            <div id="calcResult" class="calc-result">—</div>
+          </div>
+          <div class="tool-card">
+            <div class="tool-title">Тихие часы (МСК)</div>
+            <label class="check-row"><input type="checkbox" id="quietOn" /> Не слать алерты ночью</label>
+            <div class="tool-row">
+              <label>с<input type="number" id="quietFrom" min="0" max="23" value="23" /></label>
+              <label>до<input type="number" id="quietTo" min="0" max="23" value="8" /></label>
+            </div>
+            <button type="button" class="btn-ghost" id="quietSave">Сохранить</button>
+          </div>
+          <div class="tool-card">
+            <div class="tool-title">Вотчлист</div>
+            <div id="watchList" class="mini-list">Пока пусто</div>
+            <p class="home-hint">Добавляй с Рынка кнопкой «В вотчлист»</p>
+          </div>
+          <div class="tool-card">
+            <div class="tool-title">Чёрный список</div>
+            <div id="blackList" class="mini-list">Пока пусто</div>
+          </div>
+          <div class="tool-card">
+            <div class="tool-title">Дневник сделок</div>
+            <div class="tool-row">
+              <input type="text" id="jName" placeholder="Предмет" />
+            </div>
+            <div class="tool-row">
+              <input type="number" id="jBuy" placeholder="Купил" />
+              <input type="number" id="jSell" placeholder="Продал" />
+            </div>
+            <button type="button" class="btn-primary" id="jAdd">Записать</button>
+            <div id="journalList" class="mini-list"></div>
+          </div>
+          <div class="tool-card">
+            <div class="tool-title">Пресеты фильтров рынка</div>
+            <div class="preset-row">
+              <button type="button" class="chip-btn" data-preset="arts15">Арты 15%+</button>
+              <button type="button" class="chip-btn" data-preset="stacks">Стаки</button>
+              <button type="button" class="chip-btn" data-preset="reset">Сброс</button>
+            </div>
+          </div>
+        </div>
 
         <div id="adminPanel" class="admin-panel hidden">
           <h3>Админ</h3>

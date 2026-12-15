@@ -1080,6 +1080,10 @@ async function selectItem(item) {
     $('#results').classList.remove('hidden');
     $('#toolbar').classList.remove('hidden');
     loadChart(item.id); bindChartTouch(); updateFavSearchBtn();
+  $('#itemActions')?.classList.remove('hidden');
+  loadRarityTable(item.id);
+  if ($('#calcBuy') && currentLotsPrice) { /* noop */ }
+
   } catch (e) { showError(e.message || 'Ошибка'); }
   finally { showLoading(false); }
 }
@@ -1188,6 +1192,7 @@ async function refreshProfile() {
     }
     const wall = $('#paywall');
     if (wall) wall.classList.toggle('hidden', isPremium);
+    loadUserTools();
   } catch (e) {
     if (st) st.textContent = 'Ошибка статуса (сеть/сервер). Обнови позже.';
   }
@@ -1379,4 +1384,170 @@ document.addEventListener('click', (e) => {
     const plan = planBtn.dataset.plan || (planBtn.id === 'paywallBuyMonth' ? 'month' : 'week');
     if (typeof buyPlan === 'function') buyPlan(plan);
   }
+});
+
+
+/* ===== tools: calc, watchlist, blacklist, journal, quiet ===== */
+function runCalc() {
+  const buy = Number($('#calcBuy')?.value || 0);
+  const sell = Number($('#calcSell')?.value || 0);
+  const el = $('#calcResult');
+  if (!el) return;
+  if (!buy || !sell) { el.textContent = '—'; return; }
+  const net = sell * 0.95 - buy;
+  const pct = (net / buy) * 100;
+  el.style.color = net >= 0 ? '#6ddea0' : '#ff6b6b';
+  el.textContent = (net >= 0 ? '+' : '') + Math.round(net).toLocaleString('ru-RU') + ' ₽ · ' + pct.toFixed(1) + '%';
+}
+$('#calcBuy')?.addEventListener('input', runCalc);
+$('#calcSell')?.addEventListener('input', runCalc);
+
+async function loadUserTools() {
+  const uid = tgUid();
+  if (!uid) return;
+  try {
+    const r = await fetch('/api/user/settings?user_id=' + uid);
+    if (!r.ok) return;
+    const d = await r.json();
+    const q = d.quiet || {};
+    if ($('#quietOn')) $('#quietOn').checked = !!q.on;
+    if ($('#quietFrom')) $('#quietFrom').value = q.from ?? 23;
+    if ($('#quietTo')) $('#quietTo').value = q.to ?? 8;
+    const wl = $('#watchList');
+    if (wl) {
+      const items = d.watchlist || [];
+      wl.innerHTML = items.length ? items.map(w =>
+        `<div class="ml-row"><span>${w.name || w.id}</span>
+         <button type="button" class="btn-ghost" data-rm-watch="${w.id}">✕</button></div>`
+      ).join('') : 'Пока пусто';
+      wl.querySelectorAll('[data-rm-watch]').forEach(b => b.addEventListener('click', async () => {
+        await fetch('/api/user/watchlist', { method:'POST', headers:{'Content-Type':'application/json'},
+          body: JSON.stringify({ user_id: uid, action:'remove', item_id: b.dataset.rmWatch })});
+        loadUserTools();
+      }));
+    }
+    const bl = $('#blackList');
+    if (bl) {
+      const items = d.blacklist || [];
+      bl.innerHTML = items.length ? items.map(w =>
+        `<div class="ml-row"><span>${w.name || w.id}</span>
+         <button type="button" class="btn-ghost" data-rm-bl="${w.id}">✕</button></div>`
+      ).join('') : 'Пока пусто';
+      bl.querySelectorAll('[data-rm-bl]').forEach(b => b.addEventListener('click', async () => {
+        await fetch('/api/user/blacklist', { method:'POST', headers:{'Content-Type':'application/json'},
+          body: JSON.stringify({ user_id: uid, action:'remove', item_id: b.dataset.rmBl })});
+        loadUserTools();
+      }));
+    }
+    const jl = $('#journalList');
+    if (jl) {
+      const items = (d.journal || []).slice().reverse();
+      jl.innerHTML = items.length ? items.map(e =>
+        `<div class="ml-row"><span>${e.name}</span>
+         <span style="color:${e.profit>=0?'#6ddea0':'#ff6b6b'}">${e.profit>=0?'+':''}${e.profit} (${e.pct}%)</span></div>`
+      ).join('') : 'Пока пусто';
+    }
+  } catch (e) { console.error(e); }
+}
+
+$('#quietSave')?.addEventListener('click', async () => {
+  const uid = tgUid();
+  if (!uid) return alert('Только из Telegram');
+  await fetch('/api/user/quiet', {
+    method: 'POST', headers: {'Content-Type':'application/json'},
+    body: JSON.stringify({
+      user_id: uid,
+      on: !!$('#quietOn')?.checked,
+      from: Number($('#quietFrom')?.value || 23),
+      to: Number($('#quietTo')?.value || 8),
+    }),
+  });
+  alert('Сохранено');
+});
+
+$('#jAdd')?.addEventListener('click', async () => {
+  const uid = tgUid();
+  if (!uid) return alert('Только из Telegram');
+  await fetch('/api/user/journal', {
+    method: 'POST', headers: {'Content-Type':'application/json'},
+    body: JSON.stringify({
+      user_id: uid,
+      name: $('#jName')?.value || '?',
+      buy: Number($('#jBuy')?.value || 0),
+      sell: Number($('#jSell')?.value || 0),
+    }),
+  });
+  if ($('#jName')) $('#jName').value = '';
+  if ($('#jBuy')) $('#jBuy').value = '';
+  if ($('#jSell')) $('#jSell').value = '';
+  loadUserTools();
+});
+
+// hook refreshProfile
+const _rp = typeof refreshProfile === 'function' ? refreshProfile : null;
+// already exists - append call via patch loadUserTools into refreshProfile success
+
+async function loadRarityTable(itemId) {
+  const box = $('#rarityTable');
+  if (!box) return;
+  box.classList.remove('hidden');
+  box.innerHTML = '<div class="home-hint">Редкости…</div>';
+  try {
+    const region = regionSelect?.value || 'RU';
+    const r = await fetch(`/api/item/stats?item_id=${encodeURIComponent(itemId)}&region=${region}`);
+    const d = await r.json();
+    const rows = d.by_rarity || [];
+    if (!rows.length) { box.innerHTML = '<div class="home-hint">Мало продаж</div>'; return; }
+    box.innerHTML = '<table><tr><th>Редкость</th><th>Медиана</th><th>Мин</th><th>Продаж</th></tr>' +
+      rows.map(x => `<tr><td>${x.name}</td><td>${(x.median||0).toLocaleString('ru-RU')}</td><td>${(x.min||0).toLocaleString('ru-RU')}</td><td>${x.sales}</td></tr>`).join('') +
+      '</table>';
+    // auto-fill calc with overall median
+    const m = rows.find(x => x.qlt === '_') || rows[0];
+    if (m?.median && $('#calcSell')) $('#calcSell').value = m.median;
+    runCalc();
+  } catch {
+    box.innerHTML = '<div class="home-hint">Нет данных</div>';
+  }
+}
+
+$('#watchAddBtn')?.addEventListener('click', async () => {
+  const uid = tgUid();
+  if (!uid || !currentItem) return alert('Выбери предмет');
+  await fetch('/api/user/watchlist', {
+    method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({ user_id: uid, item: currentItem, min_pct: 10 }),
+  });
+  alert('В вотчлисте: ' + (currentItem.name || currentItem.id));
+});
+$('#blackAddBtn')?.addEventListener('click', async () => {
+  const uid = tgUid();
+  if (!uid || !currentItem) return alert('Выбери предмет');
+  await fetch('/api/user/blacklist', {
+    method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({ user_id: uid, item_id: currentItem.id, name: currentItem.name }),
+  });
+  alert('Скрыто из алертов: ' + currentItem.name);
+});
+
+$$('[data-preset]').forEach(btn => {
+  btn.addEventListener('click', () => {
+    const p = btn.dataset.preset;
+    switchView('market');
+    if (p === 'arts15') {
+      if ($('#minProfit')) { $('#minProfit').value = 15; }
+      if ($('#fRarity')) { /* keep */ }
+      switchView('home');
+      activeFeed = 'deals';
+      $$('#feedTabs .feed-tab').forEach(b => b.classList.toggle('active', b.dataset.feed === 'deals'));
+      if ($('#minProfit')) { $('#minProfit').value = 15; $('#minProfitVal').textContent = '15%'; }
+      renderFeedList();
+    } else if (p === 'stacks') {
+      switchView('home');
+      activeFeed = 'stacks';
+      $$('#feedTabs .feed-tab').forEach(b => b.classList.toggle('active', b.dataset.feed === 'stacks'));
+      renderFeedList();
+    } else {
+      if ($('#minProfit')) { $('#minProfit').value = 8; $('#minProfitVal').textContent = '8%'; }
+    }
+  });
 });
