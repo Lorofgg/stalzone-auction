@@ -935,45 +935,79 @@ function bindChartTouch() {
 bindChartTouch();
 
 
+function fmtAxis(n) {
+  n = Math.round(Number(n) || 0);
+  if (n >= 1e6) return (n / 1e6).toFixed(n >= 1e7 ? 0 : 1).replace(/\.0$/, '') + 'м';
+  if (n >= 1e4) return Math.round(n / 1e3) + 'к';
+  if (n >= 1e3) return (n / 1e3).toFixed(1).replace(/\.0$/, '') + 'к';
+  return String(n);
+}
+
 function drawChart(canvas, pts, activeIdx) {
   const ctx = canvas.getContext('2d');
   const w = canvas.width, h = canvas.height;
   ctx.clearRect(0, 0, w, h);
   if (!pts || pts.length < 2) return;
-  const prices = pts.map(p => p.price);
-  let min = Math.min(...prices), max = Math.max(...prices);
-  if (min === max) { min = min * 0.95; max = max * 1.05; }
-  const pad = 12;
-  const span = max - min || 1;
-  ctx.strokeStyle = 'rgba(255,255,255,0.06)';
-  ctx.lineWidth = 1;
-  for (let i = 0; i < 4; i++) {
-    const y = pad + (i / 3) * (h - pad * 2);
-    ctx.beginPath(); ctx.moveTo(pad, y); ctx.lineTo(w - pad, y); ctx.stroke();
+
+  let prices = pts.map(p => p.price).filter(x => x > 0).sort((a, b) => a - b);
+  if (prices.length < 2) prices = pts.map(p => p.price);
+  // мягкий клип выбросов (IQR), чтобы ось не уезжала в космос
+  let min, max;
+  if (prices.length >= 8) {
+    const q1 = prices[Math.floor(prices.length * 0.1)];
+    const q3 = prices[Math.floor(prices.length * 0.9)];
+    min = q1; max = q3;
+    if (max <= min) { min = prices[0]; max = prices[prices.length - 1]; }
+  } else {
+    min = prices[0]; max = prices[prices.length - 1];
   }
+  if (min === max) { min *= 0.95; max *= 1.05; }
+
+  const padL = 36, padR = 10, padT = 14, padB = 16;
+  const span = max - min || 1;
+  const plotW = w - padL - padR;
+  const plotH = h - padT - padB;
+
+  ctx.strokeStyle = 'rgba(255,255,255,0.07)';
+  ctx.lineWidth = 1;
+  ctx.fillStyle = '#7a8296';
+  ctx.font = '10px system-ui, sans-serif';
+  ctx.textAlign = 'right';
+  ctx.textBaseline = 'middle';
+  for (let i = 0; i < 4; i++) {
+    const y = padT + (i / 3) * plotH;
+    ctx.beginPath();
+    ctx.moveTo(padL, y);
+    ctx.lineTo(w - padR, y);
+    ctx.stroke();
+    const val = max - (i / 3) * span;
+    ctx.fillText(fmtAxis(val), padL - 4, y);
+  }
+
   const accent = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#6c8cff';
   ctx.strokeStyle = accent;
   ctx.lineWidth = 2;
+  ctx.lineJoin = 'round';
   ctx.beginPath();
   pts.forEach((p, i) => {
-    const x = pad + (i / (pts.length - 1)) * (w - pad * 2);
-    const y = h - pad - ((p.price - min) / span) * (h - pad * 2);
+    const x = padL + (i / (pts.length - 1)) * plotW;
+    let y = padT + (1 - (p.price - min) / span) * plotH;
+    y = Math.max(padT, Math.min(h - padB, y));
     if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
   });
   ctx.stroke();
+
   if (activeIdx != null && activeIdx >= 0 && activeIdx < pts.length) {
     const p = pts[activeIdx];
-    const x = pad + (activeIdx / (pts.length - 1)) * (w - pad * 2);
-    const y = h - pad - ((p.price - min) / span) * (h - pad * 2);
-    ctx.strokeStyle = 'rgba(255,255,255,0.35)';
-    ctx.beginPath(); ctx.moveTo(x, pad); ctx.lineTo(x, h - pad); ctx.stroke();
+    const x = padL + (activeIdx / (pts.length - 1)) * plotW;
+    let y = padT + (1 - (p.price - min) / span) * plotH;
+    y = Math.max(padT, Math.min(h - padB, y));
+    ctx.strokeStyle = 'rgba(255,255,255,0.3)';
+    ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(x, padT); ctx.lineTo(x, h - padB); ctx.stroke();
     ctx.fillStyle = accent;
-    ctx.beginPath(); ctx.arc(x, y, 5, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(x, y, 4.5, 0, Math.PI * 2); ctx.fill();
   }
-  ctx.fillStyle = '#8b93a7';
-  ctx.font = '10px sans-serif';
-  ctx.fillText(String(Math.round(max)), 4, pad + 8);
-  ctx.fillText(String(Math.round(min)), 4, h - 4);
 }
 
 function showSuggest(items, isCatalog) {

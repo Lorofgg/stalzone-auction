@@ -1025,3 +1025,91 @@ header {
 .rarity-table th, .rarity-table td { padding: 8px 10px; text-align: left; }
 .rarity-table th { background: var(--card); color: var(--muted); font-weight: 600; }
 .rarity-table tr:nth-child(even) td { background: rgba(255,255,255,0.02); }
+
+/* ===== polish: plaques + profile center ===== */
+.mode-badge {
+  display: inline-flex !important;
+  align-items: center;
+  justify-content: center;
+  padding: 4px 10px !important;
+  border-radius: 999px !important;
+  font-size: 0.7rem !important;
+  font-weight: 700 !important;
+  letter-spacing: 0.03em;
+  white-space: nowrap;
+  line-height: 1.2;
+}
+.profile-status {
+  text-align: center;
+  line-height: 1.35;
+  word-break: break-word;
+}
+.feed-tab {
+  line-height: 1.2 !important;
+  display: inline-flex !important;
+  align-items: center;
+  justify-content: center;
+}
+.fc-badge, .plan-price {
+  white-space: nowrap;
+}
+.chart-box {
+  padding: 10px 8px 12px !important;
+}
+#priceChart {
+  display: block;
+  width: 100%;
+  max-height: 180px;
+}
+.chart-tip {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px !important;
+  border-radius: 10px !important;
+  margin-top: 8px;
+  font-size: 0.85rem;
+}
+.chart-tip #chartTipPrice { font-weight: 700; color: #6ddea0; }
+.chart-tip #chartTipTime { color: var(--muted); font-size: 0.8rem; }
+
+/* профиль: инструменты по центру */
+#viewProfile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+#viewProfile .profile-card {
+  width: 100%;
+  max-width: 420px;
+  margin: 0 auto;
+}
+#viewProfile .tools-panel {
+  width: 100%;
+  max-width: 420px;
+  margin: 16px auto 0;
+}
+#viewProfile .admin-panel {
+  width: 100%;
+  max-width: 420px;
+  margin-left: auto;
+  margin-right: auto;
+}
+.tool-card, .profile-status, .plan-btn {
+  box-sizing: border-box;
+}
+.item-actions {
+  flex-wrap: wrap;
+}
+.item-actions .btn-ghost {
+  flex: 1;
+  min-width: 120px;
+  text-align: center;
+  justify-content: center;
+}
+.rarity-table {
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+.rarity-table table { min-width: 280px; }
