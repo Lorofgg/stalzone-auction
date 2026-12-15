@@ -163,11 +163,15 @@ function toggleFav(item) {
   renderFavs();
 }
 
-function openItemFromHome(item) {
+function openItemFromHome(item, preset) {
   if (!item) return;
-  $$('.app-tab').forEach(b => b.classList.toggle('active', b.dataset.view === 'market'));
-  $('#viewHome').classList.add('hidden');
-  $('#viewMarket').classList.remove('hidden');
+  window._lotPreset = preset || null;
+  $$('.app-tab, .nav-item').forEach(b => b.classList.toggle('active', b.dataset.view === 'market'));
+  $('#viewHome')?.classList.add('hidden');
+  $('#viewPortfolio')?.classList.add('hidden');
+  $('#viewPlayer')?.classList.add('hidden');
+  $('#viewProfile')?.classList.add('hidden');
+  $('#viewMarket')?.classList.remove('hidden');
   $('#menuBtn')?.classList.remove('hidden');
   selectItem(item);
   updateFavSearchBtn();
@@ -183,15 +187,19 @@ function dealCard(deal) {
     : `<span class="deal-fb">${escapeHtml((it.name || '?')[0])}</span>`;
   const sold = deal.sold_day != null ? ` · ~${deal.sold_day}/день` : '';
   const profit = deal.profit != null ? ` · +${formatPrice(deal.profit)}` : '';
-  const rar = deal.rarity ? `<span class="deal-rar">${escapeHtml(deal.rarity)}</span>` : '';
+  const bits = [];
+  if (deal.rarity) bits.push(deal.rarity);
+  if (deal.upgrade != null && deal.upgrade !== '' && Number(deal.upgrade) >= 0) bits.push('+' + deal.upgrade);
+  const rarLine = bits.length ? `<div class="deal-rar">${escapeHtml(bits.join(' · '))}</div>` : '';
   card.innerHTML = `
     <div class="deal-icon">${icon}</div>
     <div class="deal-body">
-      <div class="deal-name">${escapeHtml(it.name || '')} ${rar}</div>
+      <div class="deal-name">${escapeHtml(it.name || '')}</div>
+      ${rarLine}
       <div class="deal-meta">лот ${formatPrice(deal.min_price)} · мед. ${formatPrice(deal.median)}${profit}${sold}</div>
     </div>
     <div class="deal-disc">+${deal.discount}%</div>`;
-  card.addEventListener('click', () => openItemFromHome(it));
+  card.addEventListener('click', () => openItemFromHome(it, { qlt: deal.qlt, ptn: deal.ptn ?? deal.upgrade }));
   return card;
 }
 
@@ -576,8 +584,10 @@ function getPct(a) {
 function rarityShort(row) {
   const a = getAdd(row);
   // только реальные данные лота (qlt), не DEFAULT из базы
-  if (a.qlt != null && a.qlt !== '' && QLT_NAME[a.qlt] != null) {
-    return { key: String(a.qlt), label: QLT_NAME[a.qlt] };
+  if (a.qlt != null && a.qlt !== '') {
+    const k = String(a.qlt);
+    const label = QLT_NAME[k] || QLT_NAME[a.qlt] || k;
+    return { key: k, label };
   }
   const q = String(a.quality || a.rarity || '').toLowerCase();
   if (q) {
@@ -598,13 +608,23 @@ function rarityShort(row) {
 /** Фильтр: «Любая» = все; конкретное значение = только лоты С этим полем */
 function matchLotFilters(row) {
   const a = getAdd(row);
-  if (fRarity.value) {
-    const r = rarityShort(row);
-    if (!r || r.key !== fRarity.value && r.label !== fRarity.value) return false;
+  if (fRarity && fRarity.value !== '') {
+    const want = String(fRarity.value);
+    const q = a.qlt;
+    let ok = false;
+    if (q != null && q !== '') {
+      ok = String(q) === want || Number(q) === Number(want);
+    }
+    if (!ok) {
+      const r = rarityShort(row);
+      if (r) ok = String(r.key) === want || String(r.label) === want;
+    }
+    if (!ok) return false;
   }
-  if (fUpg.value !== '') {
+  // заточка только если фильтр реально выбран (не пустой)
+  if (fUpg && fUpg.value !== '' && fUpg.value != null) {
     const u = getUpg(a);
-    if (u == null || String(u) !== fUpg.value) return false;
+    if (u == null || String(u) !== String(fUpg.value)) return false;
   }
   const pct = getPct(a);
   let from = Number(fPctFrom.value);
@@ -739,7 +759,6 @@ function rebuildLotFilters() {
 }
 
 function renderLots() {
-  rebuildLotFilters();
   const lots = sortLots(rawLots.filter(matchLotFilters));
   const showUnit = lots.some(l => (l.amount || 1) > 1);
   $('#lotsUnitHead').classList.toggle('hidden', !showUnit);
@@ -788,6 +807,7 @@ function renderLots() {
 }
 
 function renderHistory() {
+  // filters already built on item load
   const prices = sortHistory(rawHistory.filter(matchLotFilters));
   const showUnit = prices.some(p => (p.amount || 1) > 1);
   $('#histUnitHead').classList.toggle('hidden', !showUnit);
@@ -1237,11 +1257,26 @@ async function selectItem(item) {
     window._medianCache = null;
     lotsTotal = Number(lotsData.total) || rawLots.length;
     histTotal = Number(historyData.total) || rawHistory.length;
+    // сброс фильтров на каждый предмет, потом пресет с главной
+    if (fRarity) fRarity.value = '';
+    if (fUpg) fUpg.value = '';
+    if (fPctFrom) fPctFrom.value = 85;
+    if (fPctTo) fPctTo.value = 175;
+    rebuildLotFilters();
+    const preset = window._lotPreset;
+    window._lotPreset = null;
+    if (preset) {
+      if (preset.qlt != null && fRarity && [...fRarity.options].some(o => o.value === String(preset.qlt))) {
+        fRarity.value = String(preset.qlt);
+      }
+      if (preset.ptn != null && preset.ptn !== '' && fUpg && [...fUpg.options].some(o => o.value === String(preset.ptn))) {
+        fUpg.value = String(preset.ptn);
+      }
+    }
     applySort();
     $('#results').classList.remove('hidden');
     $('#toolbar').classList.remove('hidden');
-    loadChart(item.id); bindChartTouch(); updateFavSearchBtn();
-    $('#itemActions')?.classList.remove('hidden');
+    updateArtifactGates(item);
     try { loadRarityTable(item.id); } catch (e) { console.error(e); }
     try {
       const lp = rawLots[0] ? (rawLots[0].buyoutPrice || rawLots[0].currentPrice || rawLots[0].startPrice) : null;
@@ -1425,13 +1460,18 @@ function renderFeedList() {
     const item = r.item || r;
     const name = item.name || '—';
     if (activeFeed === 'deals') {
-      const pct = r.profit_pct || 0;
-      return `<div class="feed-card" data-id="${item.id}">
+      const pct = r.profit_pct || r.discount || 0;
+      const bits = [];
+      if (r.rarity) bits.push(r.rarity);
+      if (r.upgrade != null && Number(r.upgrade) >= 0) bits.push('+' + r.upgrade);
+      else if (r.ptn != null && Number(r.ptn) >= 0) bits.push('+' + r.ptn);
+      const sub = bits.length ? bits.join(' · ') + ' · ' : '';
+      return `<div class="feed-card" data-id="${item.id}" data-qlt="${r.qlt ?? ''}" data-ptn="${r.ptn ?? r.upgrade ?? ''}">
         <div class="fc-icon">${feedIconHtml(item)}</div>
         <div class="fc-body"><div class="fc-name">${name}</div>
-          <div class="fc-meta">${formatPrice(r.price)} → ${formatPrice(r.median)}</div></div>
+          <div class="fc-meta">${sub}${formatPrice(r.price)} → ${formatPrice(r.median)}</div></div>
         <div class="fc-right"><div class="fc-price">${formatPrice(r.price)}</div>
-          <div class="fc-badge">+${pct.toFixed(0)}%</div></div></div>`;
+          <div class="fc-badge">+${Number(pct).toFixed(0)}%</div></div></div>`;
     }
     if (activeFeed === 'ending') {
       return `<div class="feed-card" data-id="${item.id}">
@@ -1467,7 +1507,10 @@ function renderFeedList() {
       const id = card.dataset.id;
       const pack = rows.find(x => (x.item?.id || x.id) === id);
       const item = pack?.item || pack;
-      if (item) openItemFromHome(item);
+      const preset = {};
+      if (card.dataset.qlt !== '' && card.dataset.qlt != null) preset.qlt = Number(card.dataset.qlt);
+      if (card.dataset.ptn !== '' && card.dataset.ptn != null) preset.ptn = Number(card.dataset.ptn);
+      if (item) openItemFromHome(item, preset);
     });
   });
 }
@@ -2249,4 +2292,39 @@ $('#plBl')?.addEventListener('click', () => {
     localStorage.setItem(key, JSON.stringify(arr.slice(0, 100)));
     alert('Добавлен в личный ЧС игроков: ' + currentPlayerNick);
   } catch {}
+});
+
+
+function isArtifactItem(item) {
+  const c = (item?.category || item?.color || item?.name || '').toString().toLowerCase();
+  if (/арт|artifact|артефакт/.test(c)) return true;
+  return [...(rawLots||[]), ...(rawHistory||[])].some(r => {
+    const a = getAdd(r);
+    return a.qlt != null || a.ptn != null;
+  });
+}
+
+function updateArtifactGates(item) {
+  const art = isArtifactItem(item || currentItem);
+  const rarOk = !art || (fRarity && fRarity.value !== '');
+  if (rarOk) {
+    $('#chartBox')?.classList.remove('hidden');
+    $('#itemActions')?.classList.remove('hidden');
+    $('#rarityTable')?.classList.remove('hidden');
+    try { loadChart((item || currentItem).id); bindChartTouch(); } catch {}
+    try { updateFavSearchBtn(); } catch {}
+    try { updatePriceRec(); } catch {}
+  } else {
+    $('#chartBox')?.classList.add('hidden');
+    $('#itemActions')?.classList.add('hidden');
+    $('#rarityTable')?.classList.add('hidden');
+    $('#priceRec')?.classList.add('hidden');
+    const fb = $('#favSearchBtn');
+    if (fb) fb.classList.add('hidden');
+  }
+}
+
+fRarity?.addEventListener('change', () => {
+  applySort();
+  updateArtifactGates(currentItem);
 });

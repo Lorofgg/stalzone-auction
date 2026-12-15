@@ -480,6 +480,16 @@ async def _fetch_lots_hist(region: str, it: dict):
         return it, None, None
 
 
+def _ptn(obj: dict):
+    a = obj.get("additional") or {}
+    if a.get("ptn") is None:
+        return None
+    try:
+        return int(a["ptn"])
+    except Exception:
+        return None
+
+
 def _qlt(obj: dict):
     a = obj.get("additional") or {}
     if a.get("qlt") is None:
@@ -523,28 +533,27 @@ async def get_deals(
             lots = lots_data.get("lots") or []
             hist = hist_data.get("prices") or []
 
-            # group history prices by qlt
+            # group by rarity (qlt) + upgrade (ptn)
+            def _gk(obj):
+                q = _qlt(obj)
+                p = _ptn(obj)
+                return (q if q is not None else -1, p if p is not None else -1)
+
             hist_by: dict = {}
             for h in hist:
                 if not h.get("price") or h["price"] <= 0:
                     continue
-                q = _qlt(h)
-                key = q if q is not None else -1
-                hist_by.setdefault(key, []).append(h["price"] / (h.get("amount") or 1))
+                hist_by.setdefault(_gk(h), []).append(h["price"] / (h.get("amount") or 1))
 
-            # group lots by qlt
             lots_by: dict = {}
             for l in lots:
                 u = lot_unit_price(l)
                 if not u:
                     continue
-                q = _qlt(l)
-                key = q if q is not None else -1
-                lots_by.setdefault(key, []).append(u)
+                lots_by.setdefault(_gk(l), []).append(u)
 
             for key, units in lots_by.items():
                 hunits = hist_by.get(key) or []
-                # fallback: if no same-rarity history, skip (не мешаем редкости)
                 if len(hunits) < 2:
                     continue
                 hunits = sorted(hunits)
@@ -553,6 +562,7 @@ async def get_deals(
                 core = hunits[lo:hi] or hunits
                 med = core[len(core) // 2]
                 min_lot = min(units)
+                q_key, p_key = key
                 if med <= 0 or min_lot >= med:
                     continue
                 sell_net = med * (1 - FEE)
@@ -563,7 +573,7 @@ async def get_deals(
                     continue
                 if min_lot < 500:
                     continue
-                qlt_label = QLT_NAME.get(key) if key >= 0 else None
+                qlt_label = QLT_NAME.get(q_key) if q_key >= 0 else None
                 deals.append(
                     {
                         "item": pack_item(it),
@@ -575,8 +585,10 @@ async def get_deals(
                         "price": round(min_lot),
                         "lots": len(units),
                         "sold_day": round(len(hunits) / max(1.0, 2.0), 1),
-                        "qlt": key if key >= 0 else None,
+                        "qlt": q_key if q_key >= 0 else None,
+                        "ptn": p_key if p_key >= 0 else None,
                         "rarity": qlt_label,
+                        "upgrade": p_key if p_key >= 0 else None,
                     }
                 )
 
@@ -585,7 +597,7 @@ async def get_deals(
     seen = set()
     uniq = []
     for d in deals:
-        k = ((d.get("item") or {}).get("id"), d.get("qlt"))
+        k = ((d.get("item") or {}).get("id"), d.get("qlt"), d.get("ptn"))
         if k in seen:
             continue
         seen.add(k)
