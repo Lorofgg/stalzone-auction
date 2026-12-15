@@ -1299,7 +1299,7 @@ async function refreshProfile() {
         st.innerHTML = '👑 Админ — полный доступ';
         st.classList.add('ok');
         $('#adminPanel')?.classList.remove('hidden');
-        loadAdminList();
+        if (typeof loadAdminList === 'function') loadAdminList();
       } else if (d.premium) {
         st.innerHTML = '✅ Подписка до <b>' + String(d.until || '').slice(0, 16).replace('T', ' ') + '</b>';
         st.classList.add('ok');
@@ -1435,17 +1435,30 @@ async function loadDeals() {
     const region = $('#regionSelect')?.value || 'RU';
     const uid = tgUid();
     const r = await fetch(`/api/deals?region=${region}&limit=15${uid ? '&user_id='+uid : ''}`);
-    const d = await r.json();
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(d.detail || ('HTTP ' + r.status));
+    if (d.premium_required) {
+      homeCache.deals = [];
+      if (activeFeed === 'deals') {
+        const err = $('#dealsError');
+        if (err) { err.textContent = 'Нужна подписка'; err.classList.remove('hidden'); }
+        const list = $('#homeFeedList');
+        if (list) list.innerHTML = '<p class="home-hint">Подписка нужна для выгодных лотов</p>';
+      }
+      return;
+    }
     homeCache.deals = (d.deals || []).map(x => ({
       ...x,
       profit_pct: x.profit_pct != null ? x.profit_pct : x.discount,
       price: x.price != null ? x.price : x.min_price,
     }));
+    $('#dealsError')?.classList.add('hidden');
     if (activeFeed === 'deals') renderFeedList();
   } catch (e) {
+    console.error(e);
     if (activeFeed === 'deals') {
       const err = $('#dealsError');
-      if (err) { err.textContent = 'Ошибка загрузки'; err.classList.remove('hidden'); }
+      if (err) { err.textContent = 'Ошибка: ' + (e.message || 'загрузка'); err.classList.remove('hidden'); }
     }
   } finally {
     if (activeFeed === 'deals') $('#dealsLoading')?.classList.add('hidden');
@@ -1713,3 +1726,68 @@ document.addEventListener('click', async (e) => {
 });
 
 if ($('#adminList')) $('#adminList').style.display = 'none';
+
+
+/* ===== admin panel ===== */
+async function loadAdminList() {
+  const el = $('#adminList');
+  if (!el) return;
+  const uid = tgUid();
+  if (!uid) return;
+  try {
+    const r = await fetch('/api/admin/list?admin_id=' + uid);
+    if (!r.ok) {
+      el.style.display = 'none';
+      return;
+    }
+    const d = await r.json();
+    const lines = [];
+    if (d.admins?.length) lines.push('Админы: ' + d.admins.join(', '));
+    if (d.subs?.length) {
+      lines.push('Подписки:');
+      d.subs.forEach(s => {
+        lines.push('  ' + s.user_id + ' · ' + (s.plan || '') + ' · до ' + String(s.until || '').slice(0, 16).replace('T', ' '));
+      });
+    } else {
+      lines.push('Активных подписок нет');
+    }
+    el.textContent = lines.join('\n');
+    el.style.display = 'block';
+  } catch (e) {
+    console.error(e);
+    if (el) el.style.display = 'none';
+  }
+}
+
+async function adminAction(kind) {
+  const uid = tgUid();
+  const target = ($('#adminUserId')?.value || '').trim();
+  if (!uid) return alert('Открой из Telegram');
+  if (!target || !/^\d+$/.test(target)) return alert('Введи User ID цифрами');
+  const body = { admin_id: uid, user_id: target };
+  let url = '';
+  if (kind === 'week') { url = '/api/admin/grant'; body.plan = 'week'; }
+  else if (kind === 'month') { url = '/api/admin/grant'; body.plan = 'month'; }
+  else if (kind === 'revoke') { url = '/api/admin/revoke'; }
+  else if (kind === 'add') { url = '/api/admin/add'; }
+  else return;
+  try {
+    const r = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(d.detail || ('HTTP ' + r.status));
+    alert(kind === 'revoke' ? 'Снято' : kind === 'add' ? 'Админ добавлен' : 'Подписка выдана');
+    loadAdminList();
+  } catch (e) {
+    alert(e.message || String(e));
+  }
+}
+
+$('#adminGrantWeek')?.addEventListener('click', () => adminAction('week'));
+$('#adminGrantMonth')?.addEventListener('click', () => adminAction('month'));
+$('#adminRevoke')?.addEventListener('click', () => adminAction('revoke'));
+$('#adminAddAdmin')?.addEventListener('click', () => adminAction('add'));
+$('#adminRefreshList')?.addEventListener('click', loadAdminList);

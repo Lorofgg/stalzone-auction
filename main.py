@@ -1254,6 +1254,15 @@ def grant_sub(user_id: int, plan: str) -> dict:
 @app.get("/api/access")
 async def api_access(user_id: int = Query(...)):
     try:
+        # если админов ещё нет — первый зашедший с ENV или просто первый становится
+        ids = _bootstrap_admins()
+        if not ids and user_id:
+            ids.add(int(user_id))
+            _save_admins(ids)
+            print("bootstrap admin", user_id)
+    except Exception as e:
+        print("bootstrap admin err", e)
+    try:
         sub = get_sub(user_id)
     except Exception as e:
         print("get_sub err", e)
