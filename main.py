@@ -1,3 +1,4 @@
+import json
 import os
 from typing import Any
 from datetime import datetime, timezone, timedelta
@@ -1253,60 +1254,224 @@ def grant_sub(user_id: int, plan: str) -> dict:
 
 
 
+_MOVERS_CACHE: dict = {"ts": 0, "data": None, "region": ""}
+
+
 @app.get("/api/movers")
 async def api_movers(region: str = Query("RU"), limit: int = Query(8, ge=1, le=20)):
-    """Топ движения цен за ~24ч по выборке предметов."""
+    """Движение цен по реальной истории продаж. Кэш 120с. На слабом хосте первый запрос дольше."""
     import asyncio, time
-    sample = _pick_sample(min(12, max(6, limit + 2)))
+
+    now = time.time()
+    if (
+        _MOVERS_CACHE.get("data") is not None
+        and _MOVERS_CACHE.get("region") == region
+        and now - _MOVERS_CACHE.get("ts", 0) < 120
+    ):
+        return {"region": region, "movers": (_MOVERS_CACHE["data"] or [])[:limit], "cached": True}
+
+    sample = _pick_sample(10)
+
+    async def hist_only(it):
+        try:
+            data = await api_get(
+                f"/{region}/auction/{it['id']}/history",
+                params={"limit": 80, "offset": 0},
+            )
+            return it, data
+        except Exception:
+            return it, None
+
+    results = await asyncio.gather(*[hist_only(it) for it in sample])
     out = []
-    for i in range(0, len(sample), 3):
-        chunk = sample[i : i + 3]
-        results = await asyncio.gather(*[_fetch_lots_hist(region, it) for it in chunk])
-        for it, lots_data, hist_data in results:
-            if not hist_data:
+    for it, hist_data in results:
+        if not hist_data:
+            continue
+        prices = hist_data.get("prices") or []
+        if len(prices) < 4:
+            continue
+        day, older = [], []
+        for p in prices:
+            if not p.get("price"):
                 continue
-            prices = hist_data.get("prices") or []
-            if len(prices) < 4:
+            try:
+                ts = datetime.fromisoformat(str(p["time"]).replace("Z", "+00:00")).timestamp()
+            except Exception:
                 continue
-            now = time.time()
-            day = []
-            older = []
-            for p in prices:
-                if not p.get("price"):
-                    continue
-                try:
-                    ts = datetime.fromisoformat(str(p["time"]).replace("Z", "+00:00")).timestamp()
-                except Exception:
-                    continue
-                unit = p["price"] / max(1, p.get("amount") or 1)
-                if now - ts <= 86400:
-                    day.append(unit)
-                elif now - ts <= 86400 * 3:
-                    older.append(unit)
-            if len(day) < 2 or len(older) < 2:
-                # fallback: first half vs second half
-                units = [p["price"] / max(1, p.get("amount") or 1) for p in prices if p.get("price")]
-                if len(units) < 4:
-                    continue
-                mid = len(units) // 2
-                older, day = units[:mid], units[mid:]
-            day_s = sorted(day)
-            old_s = sorted(older)
-            now_p = day_s[len(day_s) // 2]
-            was_p = old_s[len(old_s) // 2]
-            if was_p <= 0:
+            unit = p["price"] / max(1, p.get("amount") or 1)
+            age = now - ts
+            if age <= 86400:
+                day.append(unit)
+            elif age <= 86400 * 4:
+                older.append(unit)
+        if len(day) < 2 or len(older) < 2:
+            units = [p["price"] / max(1, p.get("amount") or 1) for p in prices if p.get("price")]
+            if len(units) < 4:
                 continue
-            ch = (now_p - was_p) / was_p * 100
-            if abs(ch) < 3:
-                continue
-            out.append({
-                "item": pack_item(it),
-                "price_now": round(now_p),
-                "price_was": round(was_p),
-                "change_pct": round(ch, 1),
-            })
+            mid = len(units) // 2
+            older, day = units[:mid], units[mid:]
+        day_s, old_s = sorted(day), sorted(older)
+        now_p = day_s[len(day_s) // 2]
+        was_p = old_s[len(old_s) // 2]
+        if was_p <= 0:
+            continue
+        ch = (now_p - was_p) / was_p * 100
+        if abs(ch) < 2:
+            continue
+        out.append({
+            "item": pack_item(it),
+            "price_now": round(now_p),
+            "price_was": round(was_p),
+            "change_pct": round(ch, 1),
+        })
+
     out.sort(key=lambda x: abs(x["change_pct"]), reverse=True)
-    return {"region": region, "movers": out[:limit]}
+    _MOVERS_CACHE.update({"ts": now, "data": out[:20], "region": region})
+    return {"region": region, "movers": out[:limit], "cached": False}
+
+
+
+    sample = _pick_sample(6)
+    tasks = [_fetch_lots_hist(region, it) for it in sample]
+    results = await asyncio.gather(*tasks)
+    for it, lots_data, hist_data in results:
+        if not hist_data:
+            continue
+        prices = hist_data.get("prices") or []
+        if len(prices) < 4:
+            continue
+        units = []
+        for p in prices:
+            if not p.get("price"):
+                continue
+            units.append(p["price"] / max(1, p.get("amount") or 1))
+        if len(units) < 4:
+            continue
+        mid = len(units) // 2
+        was_p = sorted(units[:mid])[len(units[:mid]) // 2]
+        now_p = sorted(units[mid:])[len(units[mid:]) // 2]
+        if was_p <= 0:
+            continue
+        ch = (now_p - was_p) / was_p * 100
+        if abs(ch) < 2:
+            continue
+        out.append({
+            "item": pack_item(it),
+            "price_now": round(now_p),
+            "price_was": round(was_p),
+            "change_pct": round(ch, 1),
+        })
+    out.sort(key=lambda x: abs(x["change_pct"]), reverse=True)
+    _MOVERS_CACHE.update({"ts": now, "data": out[:20], "region": region})
+    return {"region": region, "movers": out[:limit], "cached": False, "source": "hist"}
+
+
+
+# ----- player profile + trust factor -----
+TRUST_PATH = Path(__file__).resolve().parent / "trust.json"
+
+
+def _load_trust() -> dict:
+    try:
+        if TRUST_PATH.exists():
+            return json.loads(TRUST_PATH.read_text(encoding="utf-8"))
+    except Exception:
+        pass
+    return {}
+
+
+def _save_trust(data: dict) -> None:
+    try:
+        TRUST_PATH.write_text(json.dumps(data, ensure_ascii=False, indent=0), encoding="utf-8")
+    except Exception as e:
+        print("trust save", e)
+
+
+def _trust_score(entry: dict) -> int:
+    likes = int(entry.get("likes") or 0)
+    reports = entry.get("reports") or []
+    # likes +10 each, report -15, floor 0 ceil 100, base 50
+    score = 50 + likes * 8 - len(reports) * 12
+    return max(0, min(100, score))
+
+
+@app.get("/api/player/{region}/{name}")
+async def api_player(region: str, name: str):
+    """Публичный профиль персонажа EXBO."""
+    name = name.strip()
+    if not name or len(name) > 32:
+        raise HTTPException(400, "bad name")
+    try:
+        data = await api_get(f"/{region}/character/by-name/{name}/profile")
+        if isinstance(data, dict):
+            data["ok"] = True
+            return data
+        return {"ok": True, "raw": data}
+    except HTTPException as e:
+        return {"ok": False, "status": e.status_code, "error": str(e.detail)[:200]}
+    except Exception as e:
+        return {"ok": False, "error": str(e)[:200]}
+
+
+@app.get("/api/trust/{name}")
+async def api_trust_get(name: str):
+    key = name.strip().lower()
+    data = _load_trust()
+    entry = data.get(key) or {"likes": 0, "reports": [], "liked_by": []}
+    return {
+        "name": name.strip(),
+        "score": _trust_score(entry),
+        "likes": entry.get("likes") or 0,
+        "reports_count": len(entry.get("reports") or []),
+        "reports": list(reversed(entry.get("reports") or []))[:40],
+    }
+
+
+@app.post("/api/trust/{name}/like")
+async def api_trust_like(name: str, body: dict = None):
+    body = body or {}
+    key = name.strip().lower()
+    uid = str(body.get("uid") or "0")
+    data = _load_trust()
+    entry = data.get(key) or {"likes": 0, "reports": [], "liked_by": []}
+    liked = entry.setdefault("liked_by", [])
+    if uid and uid not in liked:
+        liked.append(uid)
+        entry["likes"] = len(liked)
+        # also log as positive report
+        entry.setdefault("reports", []).append({
+            "type": "like", "reason": "trust", "text": "Отмечен как надёжный",
+            "ts": int(__import__("time").time() * 1000), "uid": uid,
+        })
+    data[key] = entry
+    _save_trust(data)
+    return {"ok": True, "score": _trust_score(entry), "likes": entry["likes"]}
+
+
+@app.post("/api/trust/{name}/report")
+async def api_trust_report(name: str, body: dict = None):
+    body = body or {}
+    key = name.strip().lower()
+    uid = str(body.get("uid") or "0")
+    reason = str(body.get("reason") or "other")[:32]
+    text = str(body.get("text") or "")[:400]
+    data = _load_trust()
+    entry = data.get(key) or {"likes": 0, "reports": [], "liked_by": []}
+    # soft anti-spam: same uid+reason last hour
+    now = int(__import__("time").time() * 1000)
+    recent = [
+        r for r in (entry.get("reports") or [])
+        if r.get("uid") == uid and r.get("reason") == reason and now - int(r.get("ts") or 0) < 3600_000
+    ]
+    if len(recent) >= 2:
+        return {"ok": False, "error": "too_many"}
+    entry.setdefault("reports", []).append({
+        "type": "report", "reason": reason, "text": text, "ts": now, "uid": uid,
+    })
+    data[key] = entry
+    _save_trust(data)
+    return {"ok": True, "score": _trust_score(entry), "reports_count": len(entry["reports"])}
+
 
 @app.get("/api/access")
 async def api_access(user_id: int = Query(...)):

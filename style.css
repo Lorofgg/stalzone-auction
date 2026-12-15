@@ -1690,3 +1690,69 @@ input:focus {
 .mover-chg.up { color: #3dff9a; }
 .mover-chg.down { color: #ff5c6a; }
 .home-section-title { font-size: 0.95rem; margin: 14px 0 8px; }
+
+/* PLAYER TAB */
+.view-player { padding-bottom: 12px; }
+.pl-search-card {
+  background: linear-gradient(145deg, #1a2338, #121820);
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  padding: 16px;
+  margin-bottom: 12px;
+}
+.pl-search-card h2 { font-size: 1.15rem; margin-bottom: 4px; }
+.pl-card {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  padding: 14px;
+  box-shadow: var(--shadow);
+}
+.pl-head { display: flex; gap: 12px; align-items: center; margin-bottom: 12px; }
+.pl-avatar {
+  width: 52px; height: 52px; border-radius: 14px;
+  background: linear-gradient(135deg, #5b8cff55, #3dff9a33);
+  display: flex; align-items: center; justify-content: center;
+  font-weight: 800; font-size: 1.2rem;
+}
+.pl-name { font-weight: 800; font-size: 1.05rem; }
+.pl-meta { font-size: 0.75rem; color: var(--muted); margin-top: 2px; line-height: 1.35; }
+.pl-trust { text-align: center; margin-left: auto; min-width: 56px; }
+.pl-trust-score { font-size: 1.35rem; font-weight: 900; }
+.pl-trust-score.good { color: #3dff9a; }
+.pl-trust-score.mid { color: #f0b429; }
+.pl-trust-score.bad { color: #ff5c6a; }
+.pl-trust-label { font-size: 0.65rem; color: var(--muted); text-transform: uppercase; }
+.pl-stats {
+  display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 12px;
+}
+.pl-stat {
+  background: rgba(255,255,255,0.04); border-radius: 12px; padding: 10px;
+  font-size: 0.78rem; color: var(--muted);
+}
+.pl-stat b { display: block; color: var(--text); font-size: 0.9rem; margin-top: 2px; }
+.pl-actions { display: flex; gap: 6px; margin-bottom: 12px; flex-wrap: wrap; }
+.pl-actions button { flex: 1; min-width: 90px; font-size: 0.8rem !important; padding: 10px 8px !important; }
+.pl-note-box textarea, .pl-report-form textarea, .pl-report-form select {
+  width: 100%; margin: 8px 0; border-radius: 12px;
+  border: 1px solid var(--border); background: rgba(0,0,0,0.25);
+  color: var(--text); padding: 10px; font-size: 0.9rem;
+}
+.pl-rep-list { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
+.pl-rep {
+  background: rgba(255,255,255,0.04); border-radius: 12px; padding: 10px;
+  font-size: 0.8rem;
+}
+.pl-rep .tag {
+  display: inline-block; padding: 2px 8px; border-radius: 999px;
+  font-size: 0.7rem; font-weight: 700; margin-bottom: 4px;
+}
+.pl-rep .tag.scam, .pl-rep .tag.ghost { background: rgba(255,92,106,0.2); color: #ff8a94; }
+.pl-rep .tag.underpay, .pl-rep .tag.toxic { background: rgba(240,180,41,0.2); color: #f0b429; }
+.pl-rep .tag.trust { background: rgba(61,255,154,0.15); color: #3dff9a; }
+.pl-rep .when { color: var(--muted); font-size: 0.7rem; margin-top: 4px; }
+.pl-report-form {
+  margin-top: 12px; padding: 14px; border-radius: 16px;
+  background: var(--card); border: 1px solid var(--border);
+}
+.bottom-nav .nav-tx { font-size: 0.62rem !important; }

@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>STALZONE Аукцион</title>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
-  <link rel="stylesheet" href="/static/style.css?v=53" />
+  <link rel="stylesheet" href="/static/style.css?v=57" />
 </head>
 <body>
   <div class="app">
@@ -164,6 +164,8 @@
           <option value="unit_asc">За шт. ↑</option>
           <option value="unit_desc">За шт. ↓</option>
           <option value="amount_desc">Кол-во ↓</option>
+          <option value="upg_desc">Заточка ↓</option>
+          <option value="upg_asc">Заточка ↑</option>
           <option value="end_asc">Скоро конец</option>
           <option value="end_desc">Долго висят</option>
         </select>
@@ -282,6 +284,11 @@
             <div class="pf-stat-l">ROI</div>
             <div class="pf-stat-v" id="pfRoi">—</div>
           </div>
+          <div class="pf-stat">
+            <div class="pf-stat-l">Профит сегодня</div>
+            <div class="pf-stat-v" id="pfDayPnl">—</div>
+            <div class="pf-stat-l" id="pfDayMeta"></div>
+          </div>
         </div>
       </div>
       <div class="pf-balance-row">
@@ -307,6 +314,63 @@
       </div>
       <div id="pfList" class="pf-list">
         <p class="home-hint">Пока пусто. «Купил» на лоте или добавь вручную.</p>
+      </div>
+    </section>
+
+    
+    <section id="viewPlayer" class="view-player hidden">
+      <div class="pl-search-card">
+        <h2>Игрок</h2>
+        <p class="home-hint">Публичный профиль + траст перекупов (жалобы сообщества)</p>
+        <div class="search-row pl-search">
+          <input type="text" id="plNick" placeholder="Ник персонажа" autocomplete="off" />
+          <button type="button" class="btn-primary" id="plSearchBtn">Найти</button>
+        </div>
+      </div>
+      <div id="plResult" class="pl-result hidden">
+        <div class="pl-card">
+          <div class="pl-head">
+            <div class="pl-avatar" id="plAvatar">?</div>
+            <div>
+              <div class="pl-name" id="plName">—</div>
+              <div class="pl-meta" id="plMeta">—</div>
+            </div>
+            <div class="pl-trust" id="plTrustBox">
+              <div class="pl-trust-score" id="plTrust">—</div>
+              <div class="pl-trust-label">траст</div>
+            </div>
+          </div>
+          <div class="pl-stats" id="plStats"></div>
+          <div class="pl-actions">
+            <button type="button" class="btn-ghost" id="plLike">👍 Надёжный</button>
+            <button type="button" class="btn-ghost" id="plReport">⚠ Жалоба</button>
+            <button type="button" class="btn-ghost" id="plBl">В ЧС</button>
+          </div>
+          <div class="pl-note-box">
+            <div class="tool-title">Заметка (только у тебя)</div>
+            <textarea id="plNote" rows="2" placeholder="Напр: перевёл быстро, без торга"></textarea>
+            <button type="button" class="btn-ghost" id="plNoteSave">Сохранить заметку</button>
+          </div>
+          <div class="pl-reports">
+            <div class="tool-title">Жалобы и отзывы</div>
+            <div id="plReportsList" class="pl-rep-list"><p class="home-hint">Пока пусто</p></div>
+          </div>
+        </div>
+      </div>
+      <div id="plReportForm" class="pl-report-form hidden">
+        <div class="tool-title">Жалоба на <span id="plRepName"></span></div>
+        <select id="plRepReason">
+          <option value="scam">Обман / не отправил</option>
+          <option value="underpay">Кинул на цене</option>
+          <option value="ghost">Пропал после договорённости</option>
+          <option value="toxic">Токсик / развод</option>
+          <option value="other">Другое</option>
+        </select>
+        <textarea id="plRepText" rows="3" placeholder="Кратко что случилось (без доксов)"></textarea>
+        <div class="pl-actions">
+          <button type="button" class="btn-primary" id="plRepSend">Отправить</button>
+          <button type="button" class="btn-ghost" id="plRepCancel">Отмена</button>
+        </div>
       </div>
     </section>
 
@@ -409,11 +473,14 @@
       <button type="button" class="nav-item" data-view="portfolio">
         <span class="nav-ic">◆</span><span class="nav-tx">Портфель</span>
       </button>
+      <button type="button" class="nav-item" data-view="player">
+        <span class="nav-ic">♟</span><span class="nav-tx">Игрок</span>
+      </button>
       <button type="button" class="nav-item" data-view="profile">
         <span class="nav-ic">☺</span><span class="nav-tx">Профиль</span>
       </button>
     </nav>
 
-  <script src="/static/app.js?v=53"></script>
+  <script src="/static/app.js?v=57"></script>
 </body>
 </html>

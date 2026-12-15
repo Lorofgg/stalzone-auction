@@ -19,8 +19,9 @@ function switchView(v) {
     $('#viewHome')?.classList.toggle('hidden', v !== 'home');
     $('#viewMarket')?.classList.toggle('hidden', v !== 'market');
     $('#viewPortfolio')?.classList.toggle('hidden', v !== 'portfolio');
+    $('#viewPlayer')?.classList.toggle('hidden', v !== 'player');
     $('#viewProfile')?.classList.toggle('hidden', v !== 'profile');
-    $('#menuBtn')?.classList.toggle('hidden', v === 'home' || v === 'profile' || v === 'portfolio');
+    $('#menuBtn')?.classList.toggle('hidden', v === 'home' || v === 'profile' || v === 'portfolio' || v === 'player');
     if (v === 'home') {
       try { closeMenu(); } catch {}
       loadHome();
@@ -687,6 +688,8 @@ function sortHistory(list) {
       case 'unit_asc': return cmp(histUnit(a), histUnit(b));
       case 'unit_desc': return cmp(histUnit(b), histUnit(a));
       case 'amount_desc': return cmp(b.amount || 1, a.amount || 1);
+      case 'upg_desc': return cmp(Number(getUpg(getAdd(b))), Number(getUpg(getAdd(a))));
+      case 'upg_asc': return cmp(Number(getUpg(getAdd(a))), Number(getUpg(getAdd(b))));
       case 'end_asc': return String(a.time || '').localeCompare(String(b.time || ''));
       case 'end_desc': return String(b.time || '').localeCompare(String(a.time || ''));
       default: return cmp(a.price, b.price);
@@ -764,6 +767,7 @@ function renderLots() {
         e.stopPropagation();
         if (!currentItem) return;
         const unit = lotUnit(lot) || price;
+        const cost = Math.round(unit) * amount;
         addToPortfolio({
           id: currentItem.id,
           name: currentItem.name,
@@ -771,6 +775,8 @@ function renderLots() {
           buy: Math.round(unit),
           amount: amount,
         });
+        setPfBalance(pfBalance() - cost);
+        addDayPnL(-cost, 'buy');
         buyBtn.textContent = '✓ В портфеле';
         buyBtn.disabled = true;
       });
@@ -1920,6 +1926,7 @@ async function renderPortfolio() {
   set('pfRoi', (roiAll>=0?'+':'') + roiAll.toFixed(1) + '%', roiAll>=0?'up':'down');
   const balEl = $('#pfBalance');
   if (balEl) balEl.textContent = formatPrice(pfBalance());
+  try { refreshDayPnlUI(); } catch {}
 
   list.innerHTML = rows.map(({ p, mark, profit, roi }, idx) => {
     const icon = p.icon
@@ -1958,11 +1965,17 @@ async function renderPortfolio() {
       const arr = loadPortfolio();
       const item = arr[i];
       if (!item) return;
-      const sell = prompt('Цена продажи за шт (число):', String(Math.round(item.buy * 1.1)));
-      if (sell == null) return;
+      const cost = item.buy * (item.amount || 1);
+      const sell = prompt('Сколько получил за всё (число, как на руки):', String(Math.round(cost * 1.05)));
+      if (sell == null || sell === '') return;
+      const received = Number(sell);
+      if (!received || received < 0 || Number.isNaN(received)) return alert('Некорректная сумма');
+      const profit = received - cost;
       arr.splice(i, 1);
       savePortfolio(arr);
-      alert('Закрыто. Чистый профит после 5%: ' + formatPrice(Math.round(Number(sell)*0.95 - item.buy)));
+      setPfBalance(pfBalance() + received);
+      addDayPnL(profit, 'sell');
+      alert('Закрыто. Профит: ' + formatPrice(Math.round(profit)));
       renderPortfolio();
     });
   });
@@ -2045,8 +2058,9 @@ $('#pfManualAdd')?.addEventListener('click', () => {
         || (d.items || d.results || [])[0];
       if (hit) { id = hit.id; icon = hit.icon || ''; }
     } catch {}
-    addToPortfolio({ id, name: hitName(name, id), icon, buy, amount });
-    function hitName(n, i) { return n; }
+    addToPortfolio({ id, name: name, icon, buy, amount });
+    setPfBalance(pfBalance() - buy * amount);
+    addDayPnL(-buy * amount, 'buy');
     $('#pfManName').value = '';
     $('#pfManBuy').value = '';
     renderPortfolio();
@@ -2095,3 +2109,144 @@ $('#moversRefresh')?.addEventListener('click', loadMovers);
 
 // hook home load
 const _loadHomeOld = typeof loadHome === 'function' ? loadHome : null;
+
+
+/* ===== PLAYER TAB: profile + trust ===== */
+let currentPlayerNick = '';
+
+function plNotesKey(nick) { return 'sz_pl_note_' + nick.toLowerCase(); }
+
+async function searchPlayer() {
+  const nick = ($('#plNick')?.value || '').trim();
+  if (!nick) return;
+  currentPlayerNick = nick;
+  const box = $('#plResult');
+  const form = $('#plReportForm');
+  form?.classList.add('hidden');
+  box?.classList.remove('hidden');
+  $('#plName').textContent = nick;
+  $('#plMeta').textContent = 'Загрузка…';
+  $('#plTrust').textContent = '…';
+  $('#plStats').innerHTML = '';
+  $('#plReportsList').innerHTML = '<p class="home-hint">…</p>';
+  $('#plAvatar').textContent = (nick[0] || '?').toUpperCase();
+  const region = regionSelect?.value || 'RU';
+
+  // parallel: profile + trust
+  let profile = null;
+  try {
+    const r = await fetch('/api/player/' + encodeURIComponent(region) + '/' + encodeURIComponent(nick));
+    profile = await r.json();
+  } catch (e) {
+    profile = { ok: false, error: String(e) };
+  }
+  let trust = { score: 50, reports: [], likes: 0, reports_count: 0 };
+  try {
+    const r2 = await fetch('/api/trust/' + encodeURIComponent(nick));
+    trust = await r2.json();
+  } catch {}
+
+  if (profile && profile.ok === false && profile.status === 404) {
+    $('#plMeta').textContent = 'Профиль в API не найден — траст всё равно доступен';
+  } else if (profile && profile.error && !profile.username && !profile.name) {
+    $('#plMeta').textContent = 'Профиль недоступен (API) · траст локальный';
+  } else {
+    const name = profile.username || profile.name || nick;
+    $('#plName').textContent = name;
+    currentPlayerNick = name;
+    const parts = [];
+    if (profile.alliance) parts.push(profile.alliance);
+    if (profile.status) parts.push(profile.status);
+    if (profile.clan?.info?.name || profile.clan?.name) parts.push('клан: ' + (profile.clan?.info?.name || profile.clan?.name));
+    if (profile.lastLogin) {
+      try {
+        parts.push('логин: ' + new Date(profile.lastLogin).toLocaleDateString('ru-RU'));
+      } catch {}
+    }
+    $('#plMeta').textContent = parts.join(' · ') || 'Публичный профиль';
+  }
+
+  const score = typeof trust.score === 'number' ? trust.score : 50;
+  const el = $('#plTrust');
+  el.textContent = String(Math.round(score));
+  el.classList.remove('good', 'mid', 'bad');
+  el.classList.add(score >= 70 ? 'good' : score >= 40 ? 'mid' : 'bad');
+
+  $('#plStats').innerHTML = `
+    <div class="pl-stat">👍 Надёжный<b>${trust.likes || 0}</b></div>
+    <div class="pl-stat">⚠ Жалоб<b>${trust.reports_count || (trust.reports || []).length}</b></div>
+    <div class="pl-stat">Регион<b>${region}</b></div>
+    <div class="pl-stat">Статус траста<b>${score >= 70 ? 'Ок' : score >= 40 ? 'Осторожно' : 'Риск'}</b></div>
+  `;
+
+  const note = localStorage.getItem(plNotesKey(currentPlayerNick)) || '';
+  if ($('#plNote')) $('#plNote').value = note;
+
+  const reps = trust.reports || [];
+  const list = $('#plReportsList');
+  if (!reps.length) {
+    list.innerHTML = '<p class="home-hint">Жалоб пока нет</p>';
+  } else {
+    const reasonLabel = {
+      scam: 'Обман', underpay: 'Цена', ghost: 'Пропал', toxic: 'Токсик', other: 'Другое', trust: 'Надёжный'
+    };
+    list.innerHTML = reps.slice(0, 30).map(r => {
+      const tag = r.type === 'like' ? 'trust' : (r.reason || 'other');
+      const label = r.type === 'like' ? 'Надёжный' : (reasonLabel[r.reason] || r.reason || 'Жалоба');
+      const text = escapeHtml(r.text || '');
+      const when = r.ts ? new Date(r.ts).toLocaleString('ru-RU') : '';
+      return `<div class="pl-rep"><span class="tag ${tag}">${label}</span><div>${text || '—'}</div><div class="when">${when}</div></div>`;
+    }).join('');
+  }
+}
+
+$('#plSearchBtn')?.addEventListener('click', searchPlayer);
+$('#plNick')?.addEventListener('keydown', e => { if (e.key === 'Enter') searchPlayer(); });
+
+$('#plNoteSave')?.addEventListener('click', () => {
+  if (!currentPlayerNick) return;
+  localStorage.setItem(plNotesKey(currentPlayerNick), ($('#plNote')?.value || '').slice(0, 500));
+  alert('Заметка сохранена');
+});
+
+$('#plLike')?.addEventListener('click', async () => {
+  if (!currentPlayerNick) return;
+  await fetch('/api/trust/' + encodeURIComponent(currentPlayerNick) + '/like', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ uid: window.__tgUser?.id || 0 }),
+  });
+  searchPlayer();
+});
+
+$('#plReport')?.addEventListener('click', () => {
+  if (!currentPlayerNick) return;
+  $('#plRepName').textContent = currentPlayerNick;
+  $('#plReportForm')?.classList.remove('hidden');
+});
+$('#plRepCancel')?.addEventListener('click', () => $('#plReportForm')?.classList.add('hidden'));
+
+$('#plRepSend')?.addEventListener('click', async () => {
+  if (!currentPlayerNick) return;
+  const reason = $('#plRepReason')?.value || 'other';
+  const text = ($('#plRepText')?.value || '').trim().slice(0, 400);
+  await fetch('/api/trust/' + encodeURIComponent(currentPlayerNick) + '/report', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ uid: window.__tgUser?.id || 0, reason, text }),
+  });
+  $('#plRepText').value = '';
+  $('#plReportForm')?.classList.add('hidden');
+  searchPlayer();
+});
+
+$('#plBl')?.addEventListener('click', () => {
+  if (!currentPlayerNick) return;
+  try {
+    const key = 'sz_player_bl';
+    const arr = JSON.parse(localStorage.getItem(key) || '[]');
+    if (!arr.includes(currentPlayerNick)) arr.unshift(currentPlayerNick);
+    localStorage.setItem(key, JSON.stringify(arr.slice(0, 100)));
+    alert('Добавлен в личный ЧС игроков: ' + currentPlayerNick);
+  } catch {}
+});
