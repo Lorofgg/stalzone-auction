@@ -168,7 +168,7 @@ header h1 span { color: var(--accent); }
   border-radius: 8px; padding: 6px; font-size: 0.78rem; font-weight: 600;
 }
 .range-btn.active { color: var(--text); border-color: var(--accent); }
-#priceChart { width: 100%; height: 120px; display: block; }
+#priceChart { display: block; height: auto !important; max-width: none !important; width: auto !important; }
 .chart-empty { text-align: center; font-size: 0.78rem; color: var(--muted); padding: 20px 0; }
 
 .results {
@@ -400,11 +400,10 @@ body.suggest-open .filters-panel {
   overflow-y: hidden;
   -webkit-overflow-scrolling: touch;
   width: 100%;
+  border-radius: 10px;
+  background: #0a0a0e;
 }
-.chart-scroll canvas {
-  display: block;
-  height: 160px;
-}
+.chart-scroll canvas { display: block; }
 .chart-tip {
   display: flex;
   justify-content: space-between;
@@ -856,13 +855,7 @@ header {
   flex-direction: column;
   gap: 12px;
 }
-.profile-plans.profile-actions {
-  order: 3;
-}
-#profileRefresh { order: 4; }
-.admin-panel { order: 5; }
-.profile-status { order: 2; }
-.profile-user { order: 1; }
+
 
 /* hide old top tabs if any leftover */
 .app-tabs { display: none !important; }
@@ -1056,11 +1049,7 @@ header {
 .chart-box {
   padding: 10px 8px 12px !important;
 }
-#priceChart {
-  display: block;
-  width: 100%;
-  max-height: 180px;
-}
+#priceChart { display: block; height: auto !important; max-width: none !important; width: auto !important; }
 .chart-tip {
   display: flex;
   justify-content: space-between;
@@ -1113,3 +1102,101 @@ header {
   -webkit-overflow-scrolling: touch;
 }
 .rarity-table table { min-width: 280px; }
+
+/* force profile center + tools */
+#viewProfile.view-profile {
+  padding: 0 12px 88px !important;
+  align-items: center !important;
+}
+#viewProfile .profile-card {
+  width: 100% !important;
+  max-width: 400px !important;
+  margin: 0 auto !important;
+  text-align: left;
+}
+#viewProfile .tools-panel h3 {
+  text-align: center;
+  width: 100%;
+}
+#viewProfile .profile-user {
+  justify-content: center;
+}
+#viewProfile .profile-plans {
+  width: 100%;
+}
+#viewProfile .btn-ghost,
+#viewProfile .btn-primary {
+  width: 100%;
+  box-sizing: border-box;
+}
+/* status plaque clean */
+.profile-status {
+  border-radius: 12px !important;
+  padding: 12px 14px !important;
+  text-align: center !important;
+}
+.mode-badge {
+  border-radius: 999px !important;
+  padding: 5px 12px !important;
+}
+/* feed tabs not cut */
+.feed-tabs {
+  padding-bottom: 2px;
+}
+.feed-tab {
+  min-height: 36px;
+}
+
+/* clean plaques — без лишних линий */
+.profile-card {
+  border: none !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  padding: 0 !important;
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 12px !important;
+}
+.profile-status {
+  border: none !important;
+  background: var(--card) !important;
+  border-radius: 14px !important;
+}
+.profile-status.ok {
+  border: none !important;
+  box-shadow: inset 0 0 0 1px rgba(80,200,120,0.35);
+}
+.tool-card {
+  border: none !important;
+  box-shadow: none !important;
+  background: var(--card) !important;
+}
+.admin-panel {
+  border-top: none !important;
+  margin-top: 12px !important;
+  padding: 14px !important;
+  background: var(--card) !important;
+  border-radius: 14px !important;
+}
+.mini-list .ml-row {
+  border-bottom: none !important;
+  padding: 8px 0 !important;
+}
+.home-fav-block {
+  border-top: none !important;
+}
+.plan-btn {
+  border: none !important;
+  background: var(--card) !important;
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+.plan-btn-accent {
+  box-shadow: inset 0 0 0 1px var(--accent) !important;
+  background: rgba(108,140,255,0.12) !important;
+}
+#viewProfile .tools-panel {
+  margin-top: 8px !important;
+}
+#viewProfile .profile-card {
+  margin-bottom: 8px;
+}

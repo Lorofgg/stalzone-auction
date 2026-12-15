@@ -892,10 +892,16 @@ async function loadChart(itemId) {
       return;
     }
     const scroll = $('#chartScroll');
-    const w = Math.max(pts.length * 3, (scroll ? scroll.clientWidth : 300) * 1.5, 400);
-    canvas.width = w;
-    canvas.height = 160;
-    drawChart(canvas, pts, -1);
+    const cssW = Math.max(pts.length * 4, (scroll ? scroll.clientWidth : 300), 320);
+    const cssH = 168;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.style.width = cssW + 'px';
+    canvas.style.height = cssH + 'px';
+    canvas.width = Math.round(cssW * dpr);
+    canvas.height = Math.round(cssH * dpr);
+    const ctx = canvas.getContext('2d');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    drawChart(canvas, pts, -1, cssW, cssH);
     empty.classList.add('hidden');
   } catch (e) {
     console.error(e);
@@ -915,7 +921,7 @@ function bindChartTouch() {
     const pad = 12;
     const i = Math.round(((x - pad) / (canvas.width - pad * 2)) * (chartPoints.length - 1));
     const idx = Math.max(0, Math.min(chartPoints.length - 1, i));
-    drawChart(canvas, chartPoints, idx);
+    drawChart(canvas, chartPoints, idx, canvas.clientWidth, canvas.clientHeight);
     const p = chartPoints[idx];
     const tip = $('#chartTip');
     if (!tip) return;
@@ -943,10 +949,11 @@ function fmtAxis(n) {
   return String(n);
 }
 
-function drawChart(canvas, pts, activeIdx) {
+function drawChart(canvas, pts, activeIdx, cssW, cssH) {
   const ctx = canvas.getContext('2d');
-  const w = canvas.width, h = canvas.height;
-  ctx.clearRect(0, 0, w, h);
+  const w = cssW || canvas.clientWidth || canvas.width;
+  const h = cssH || canvas.clientHeight || 168;
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
   if (!pts || pts.length < 2) return;
 
   let prices = pts.map(p => p.price).filter(x => x > 0).sort((a, b) => a - b);
