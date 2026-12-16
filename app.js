@@ -1816,7 +1816,6 @@ document.addEventListener('click', async (e) => {
   }
 });
 
-if ($('#adminList')) $('#adminList').style.display = 'none';
 
 
 /* ===== admin panel ===== */
@@ -1824,31 +1823,55 @@ async function loadAdminList() {
   const el = $('#adminList');
   if (!el) return;
   const uid = tgUid();
-  if (!uid) { el.classList.add('hidden'); return; }
+  if (!uid) {
+    el.innerHTML = '<div class="al-row muted">Открой из Telegram</div>';
+    return;
+  }
+  el.innerHTML = '<div class="al-row muted">Загрузка…</div>';
   try {
     const r = await fetch('/api/admin/list?admin_id=' + uid);
-    if (!r.ok) { el.classList.add('hidden'); return; }
-    const d = await r.json();
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) {
+      el.innerHTML = '<div class="al-row muted">Нет доступа (' + (d.detail || r.status) + ')</div>';
+      return;
+    }
     const parts = [];
     if (d.admins?.length) {
-      parts.push('<div class="al-row"><b>Админы</b>: ' + d.admins.map(x => '<code>'+x+'</code>').join(', ') + '</div>');
+      parts.push('<div class="al-row"><b>Админы</b></div>');
+      d.admins.forEach(x => parts.push('<div class="al-row"><code>' + x + '</code></div>'));
+    } else {
+      parts.push('<div class="al-row muted">Админов в списке нет</div>');
     }
+    parts.push('<div class="al-row" style="margin-top:8px"><b>Подписки</b></div>');
     if (d.subs?.length) {
-      parts.push('<div class="al-row"><b>Подписки</b></div>');
       d.subs.forEach(s => {
         const until = String(s.until || '').slice(0, 16).replace('T', ' ');
-        parts.push('<div class="al-row">'+s.user_id+' · '+(s.plan||'')+' · до '+until+'</div>');
+        parts.push('<div class="al-row">' + s.user_id + ' · ' + (s.plan || '') + ' · до ' + until + '</div>');
       });
     } else {
       parts.push('<div class="al-row muted">Активных подписок нет</div>');
     }
     el.innerHTML = parts.join('');
-    el.classList.remove('hidden');
   } catch (e) {
     console.error(e);
-    el.classList.add('hidden');
+    el.innerHTML = '<div class="al-row muted">Ошибка загрузки</div>';
   }
 }
+
+$('#adminListToggle')?.addEventListener('click', async () => {
+  const el = $('#adminList');
+  const btn = $('#adminListToggle');
+  if (!el) return;
+  const open = el.classList.contains('hidden');
+  if (open) {
+    el.classList.remove('hidden');
+    if (btn) btn.textContent = '📋 Списки ▴';
+    await loadAdminList();
+  } else {
+    el.classList.add('hidden');
+    if (btn) btn.textContent = '📋 Списки ▾';
+  }
+});
 
 async function adminAction(kind) {
   const uid = tgUid();
@@ -2330,3 +2353,116 @@ fRarity?.addEventListener('change', () => {
 });
 
 
+
+
+/* ===== CRAFT (отдельный экран, FAB) ===== */
+let craftMode = false;
+function setCraftMode(on) {
+  craftMode = !!on;
+  const craft = $('#viewCraft');
+  const mainViews = ['viewHome','viewMarket','viewPortfolio','viewPlayer','viewProfile'];
+  const nav = $('#bottomNav');
+  const sw = $('#modeSwitch');
+  if (craftMode) {
+    mainViews.forEach(id => $('#' + id)?.classList.add('hidden'));
+    craft?.classList.remove('hidden');
+    nav?.classList.add('nav-dimmed');
+    sw?.classList.add('is-craft');
+    document.body.classList.add('craft-mode');
+  } else {
+    craft?.classList.add('hidden');
+    nav?.classList.remove('nav-dimmed');
+    sw?.classList.remove('is-craft');
+    document.body.classList.remove('craft-mode');
+    // вернуть рынок как дефолт
+    const active = document.querySelector('.nav-item.active')?.dataset?.view || 'market';
+    mainViews.forEach(id => $('#' + id)?.classList.add('hidden'));
+    const map = { home:'viewHome', market:'viewMarket', portfolio:'viewPortfolio', player:'viewPlayer', profile:'viewProfile' };
+    const vid = map[active] || 'viewMarket';
+    $('#' + vid)?.classList.remove('hidden');
+  }
+}
+$('#modeSwitch')?.addEventListener('click', () => setCraftMode(!craftMode));
+
+async function craftSearch() {
+  const q = ($('#craftQ')?.value || '').trim();
+  const box = $('#craftSuggest');
+  if (!box) return;
+  if (q.length < 1) { box.classList.add('hidden'); return; }
+  box.classList.remove('hidden');
+  box.innerHTML = '<p class="home-hint">Поиск…</p>';
+  try {
+    const r = await fetch('/api/craft/search?q=' + encodeURIComponent(q) + '&limit=20');
+    const d = await r.json();
+    const rows = d.results || [];
+    if (!rows.length) { box.innerHTML = '<p class="home-hint">Ничего не найдено</p>'; return; }
+    box.innerHTML = rows.map(it => `
+      <button type="button" class="craft-sug" data-id="${it.id}">
+        <span>${escapeHtml(it.name)}</span>
+        ${it.has_craft ? '<span class="tag-craft">есть крафт</span>' : '<span class="tag-no">без рецепта</span>'}
+      </button>`).join('');
+    box.querySelectorAll('.craft-sug').forEach(btn => {
+      btn.addEventListener('click', () => loadCraftItem(btn.dataset.id));
+    });
+  } catch (e) {
+    box.innerHTML = '<p class="home-hint">Ошибка поиска</p>';
+  }
+}
+$('#craftSearchBtn')?.addEventListener('click', craftSearch);
+$('#craftQ')?.addEventListener('keydown', e => { if (e.key === 'Enter') craftSearch(); });
+
+async function loadCraftItem(id) {
+  const body = $('#craftBody');
+  const sug = $('#craftSuggest');
+  if (sug) sug.classList.add('hidden');
+  if (!body) return;
+  body.innerHTML = '<p class="home-hint">Считаем цены по ауку…</p>';
+  const region = regionSelect?.value || 'RU';
+  try {
+    const r = await fetch('/api/craft/' + encodeURIComponent(id) + '?region=' + region);
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.detail || 'error');
+    const item = d.item || {};
+    let html = `<div class="craft-hero">
+      <div class="craft-hero-name">${escapeHtml(item.name || id)}</div>
+      <div class="craft-sell-grid">
+        <div>Медиана аука<b>${d.sell_median != null ? formatPrice(d.sell_median) : '—'}</b></div>
+        <div>После 5%<b>${d.sell_net != null ? formatPrice(d.sell_net) : '—'}</b></div>
+      </div>
+    </div>`;
+    const recipes = d.recipes || [];
+    if (!recipes.length) {
+      html += '<p class="home-hint">Рецептов крафта/бартера в базе нет. Цену продажи смотри выше.</p>';
+      body.innerHTML = html;
+      return;
+    }
+    html += recipes.map(rec => {
+      const profit = rec.profit_per_item;
+      const pcls = profit == null ? '' : (profit >= 0 ? 'up' : 'down');
+      const ptxt = profit == null ? 'н/д' : ((profit >= 0 ? '+' : '') + formatPrice(profit));
+      const ings = (rec.ingredients || []).map(ing => `
+        <div class="craft-ing">
+          <span>${escapeHtml(ing.item?.name || ing.item?.id || '')} <span class="amt">×${ing.amount}</span></span>
+          <span>${ing.line_cost != null ? formatPrice(ing.line_cost) : '—'}</span>
+        </div>`).join('');
+      const money = rec.money_cost ? `<div class="craft-ing"><span>Деньги (NPC)</span><span>${formatPrice(rec.money_cost)}</span></div>` : '';
+      return `<div class="craft-rec">
+        <div class="craft-rec-head">
+          <div>
+            <div class="craft-rec-type">${rec.type === 'barter' ? 'Бартер' : 'Крафт'} · ${escapeHtml(rec.bench || '')}</div>
+            <div class="home-hint">${escapeHtml([rec.category, rec.subcategory].filter(Boolean).join(' / '))}</div>
+          </div>
+          <div class="craft-rec-profit ${pcls}">${ptxt}</div>
+        </div>
+        ${ings}${money}
+        <div class="craft-totals">
+          Себестоимость ${rec.result_amount > 1 ? '(за шт) ' : ''}<b>${formatPrice(rec.cost_per_item)}</b>
+        </div>
+        ${rec.prices_missing ? '<p class="home-hint">Часть цен не нашлась на ауке</p>' : ''}
+      </div>`;
+    }).join('');
+    body.innerHTML = html;
+  } catch (e) {
+    body.innerHTML = '<p class="home-hint">Ошибка: ' + escapeHtml(e.message || String(e)) + '</p>';
+  }
+}

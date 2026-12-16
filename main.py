@@ -55,6 +55,14 @@ DEMO_JWT = (
     "rB0UbYo1jI"
 )
 
+BARTER_URL = os.getenv(
+    "BARTER_URL",
+    "https://raw.githubusercontent.com/EXBO-Studio/stalcraft-database/main/ru/barter_recipes.json",
+)
+HIDEOUT_URL = os.getenv(
+    "HIDEOUT_URL",
+    "https://raw.githubusercontent.com/EXBO-Studio/stalcraft-database/main/ru/hideout_recipes.json",
+)
 LISTING_URL = os.getenv(
     "LISTING_URL",
     "https://raw.githubusercontent.com/EXBO-Studio/stalzone-database/main/ru/listing.json",
@@ -74,6 +82,9 @@ CATEGORY_META = [
 ]
 
 ITEM_INDEX: list[dict] = []
+CRAFT_BY_RESULT: dict = {}  # item_id -> list of recipes
+ITEM_BY_ID: dict = {}
+
 
 # Предметы, которых нет в listing.json EXBO, но они торгуются на аукционе
 EXTRA_AUCTION_ITEMS = [
@@ -126,6 +137,86 @@ app.mount("/static", StaticFiles(directory=FRONTEND_DIR), name="static")
 @app.get("/")
 async def root():
     return FileResponse(os.path.join(FRONTEND_DIR, "index.html"))
+
+
+
+async def load_craft_recipes() -> None:
+    """Загрузка бартера и крафта укрытия."""
+    global CRAFT_BY_RESULT
+    CRAFT_BY_RESULT = {}
+    try:
+        async with httpx.AsyncClient(timeout=60.0) as client:
+            br, hr = await client.get(BARTER_URL), await client.get(HIDEOUT_URL)
+            br.raise_for_status()
+            hr.raise_for_status()
+            barter = br.json()
+            hideout = hr.json()
+    except Exception as e:
+        print("craft recipes load fail", e)
+        return
+
+    def add_recipe(rid: str, rec: dict):
+        CRAFT_BY_RESULT.setdefault(rid, []).append(rec)
+
+    # Hideout / workbench
+    for r in (hideout.get("recipes") or []):
+        results = r.get("result") or []
+        if not results:
+            continue
+        ingredients = [
+            {"id": x.get("item"), "amount": int(x.get("amount") or 1)}
+            for x in (r.get("ingredients") or [])
+            if x.get("item")
+        ]
+        cat = ((r.get("category") or {}).get("lines") or {}).get("ru") or ""
+        sub = ((r.get("subcategory") or {}).get("lines") or {}).get("ru") or ""
+        for res in results:
+            rid = res.get("item")
+            if not rid:
+                continue
+            add_recipe(
+                rid,
+                {
+                    "type": "hideout",
+                    "bench": r.get("bench") or "workbench",
+                    "category": cat,
+                    "subcategory": sub,
+                    "energy": r.get("energy") or 0,
+                    "result_amount": int(res.get("amount") or 1),
+                    "ingredients": ingredients,
+                },
+            )
+
+    # Settlement barter
+    for settlement in barter if isinstance(barter, list) else []:
+        st_name = ((settlement.get("settlementTitle") or {}).get("lines") or {}).get("ru") or "Бартер"
+        for r in settlement.get("recipes") or []:
+            rid = r.get("item")
+            if not rid:
+                continue
+            for offer in r.get("offers") or []:
+                ingredients = [
+                    {"id": x.get("item"), "amount": int(x.get("amount") or 1)}
+                    for x in (offer.get("requiredItems") or [])
+                    if x.get("item")
+                ]
+                money = int(offer.get("cost") or 0) if offer.get("currency") == "money" else 0
+                add_recipe(
+                    rid,
+                    {
+                        "type": "barter",
+                        "bench": st_name,
+                        "category": "Бартер",
+                        "subcategory": st_name,
+                        "energy": 0,
+                        "money_cost": money,
+                        "result_amount": 1,
+                        "ingredients": ingredients,
+                        "settlement_level": r.get("settlementRequiredLevel"),
+                    },
+                )
+
+    print(f"Craft recipes: {sum(len(v) for v in CRAFT_BY_RESULT.values())} for {len(CRAFT_BY_RESULT)} items")
 
 
 async def load_item_index() -> None:
@@ -248,6 +339,8 @@ async def load_item_index() -> None:
                 seen.add(it["id"])
                 uniq.append(dict(it))
         ITEM_INDEX = uniq
+        global ITEM_BY_ID
+        ITEM_BY_ID = {it["id"]: it for it in ITEM_INDEX}
         print(f"Item index loaded: {len(ITEM_INDEX)} (auctionable, +extra)")
     except Exception as e:
         print("Failed to load item index:", e)
@@ -1536,6 +1629,146 @@ async def api_trust_report(name: str, body: dict = None):
     return {"ok": True, "score": _trust_score(entry), "reports_count": len(entry["reports"])}
 
 
+
+
+def _item_brief(iid: str) -> dict:
+    it = ITEM_BY_ID.get(iid) or {}
+    return {
+        "id": iid,
+        "name": it.get("name") or iid,
+        "icon": it.get("icon") or "",
+        "top": it.get("top") or "",
+    }
+
+
+async def _median_unit(region: str, item_id: str) -> float | None:
+    try:
+        data = await api_get(
+            f"/{region}/auction/{item_id}/history",
+            params={"limit": 40, "offset": 0},
+        )
+        prices = data.get("prices") or []
+        units = []
+        for p in prices:
+            if not p.get("price"):
+                continue
+            units.append(p["price"] / max(1, p.get("amount") or 1))
+        if len(units) < 2:
+            return None
+        units.sort()
+        return units[len(units) // 2]
+    except Exception:
+        return None
+
+
+@app.get("/api/craft/search")
+async def craft_search(q: str = Query(""), limit: int = Query(20, ge=1, le=40)):
+    qn = (q or "").strip().lower()
+    if len(qn) < 1:
+        return {"results": []}
+    # приоритет предметам у которых есть рецепт
+    scored = []
+    for it in ITEM_INDEX:
+        name = it.get("name_l") or it.get("name", "").lower()
+        if qn not in name and qn not in it.get("id", ""):
+            continue
+        has = 1 if it["id"] in CRAFT_BY_RESULT else 0
+        scored.append((has, it))
+    scored.sort(key=lambda x: (-x[0], x[1].get("name") or ""))
+    out = []
+    for has, it in scored[:limit]:
+        out.append({
+            "id": it["id"],
+            "name": it["name"],
+            "icon": it.get("icon") or "",
+            "has_craft": bool(has),
+            "top": it.get("top") or "",
+        })
+    return {"results": out}
+
+
+@app.get("/api/craft/{item_id}")
+async def craft_item(item_id: str, region: str = Query("RU")):
+    """Рецепты крафта/бартера + оценка стоимости ингредиентов и цены продажи."""
+    import asyncio
+
+    recipes = CRAFT_BY_RESULT.get(item_id) or []
+    if not recipes:
+        # всё равно вернём sell price
+        sell = await _median_unit(region, item_id)
+        return {
+            "item": _item_brief(item_id),
+            "recipes": [],
+            "sell_median": round(sell) if sell else None,
+            "sell_net": round(sell * 0.95) if sell else None,
+            "fee": 0.05,
+        }
+
+    # unique ingredient ids
+    ing_ids = set()
+    for rec in recipes:
+        for ing in rec.get("ingredients") or []:
+            if ing.get("id"):
+                ing_ids.add(ing["id"])
+    ing_ids.add(item_id)
+
+    # parallel medians (cap)
+    ids = list(ing_ids)[:24]
+    meds = await asyncio.gather(*[_median_unit(region, i) for i in ids])
+    price_map = {i: m for i, m in zip(ids, meds)}
+
+    sell = price_map.get(item_id)
+    out_recipes = []
+    for rec in recipes[:12]:
+        lines = []
+        craft_cost = float(rec.get("money_cost") or 0)
+        missing = 0
+        for ing in rec.get("ingredients") or []:
+            iid = ing["id"]
+            amt = int(ing.get("amount") or 1)
+            unit = price_map.get(iid)
+            line_cost = (unit * amt) if unit else None
+            if line_cost is None:
+                missing += 1
+            else:
+                craft_cost += line_cost
+            lines.append({
+                "item": _item_brief(iid),
+                "amount": amt,
+                "unit_price": round(unit) if unit else None,
+                "line_cost": round(line_cost) if line_cost else None,
+            })
+        res_amt = int(rec.get("result_amount") or 1)
+        cost_per = craft_cost / res_amt if res_amt else craft_cost
+        profit = (sell * 0.95 - cost_per) if sell is not None else None
+        out_recipes.append({
+            "type": rec.get("type"),
+            "bench": rec.get("bench"),
+            "category": rec.get("category"),
+            "subcategory": rec.get("subcategory"),
+            "energy": rec.get("energy") or 0,
+            "money_cost": rec.get("money_cost") or 0,
+            "result_amount": res_amt,
+            "ingredients": lines,
+            "craft_cost": round(craft_cost),
+            "cost_per_item": round(cost_per),
+            "profit_per_item": round(profit) if profit is not None else None,
+            "prices_missing": missing,
+        })
+
+    out_recipes.sort(
+        key=lambda r: (r["profit_per_item"] is None, -(r["profit_per_item"] or -10**18))
+    )
+    return {
+        "item": _item_brief(item_id),
+        "recipes": out_recipes,
+        "sell_median": round(sell) if sell else None,
+        "sell_net": round(sell * 0.95) if sell else None,
+        "fee": 0.05,
+        "region": region,
+    }
+
+
 @app.get("/api/access")
 async def api_access(user_id: int = Query(...)):
     try:
@@ -1900,6 +2133,7 @@ async def telegram_webhook(request: Request):
 async def on_startup():
     import asyncio
     await load_item_index()
+    await load_craft_recipes()
     asyncio.create_task(_notify_deals_loop())
     if bot and WEBAPP_URL and "example.com" not in WEBAPP_URL:
         try:

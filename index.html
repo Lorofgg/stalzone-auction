@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>STALZONE Аукцион</title>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
-  <link rel="stylesheet" href="/static/style.css?v=64" />
+  <link rel="stylesheet" href="/static/style.css?v=66" />
 </head>
 <body>
   <div class="app">
@@ -456,12 +456,37 @@
           <button type="button" class="btn-ghost" id="adminRevoke">Снять доступ</button>
           <button type="button" class="btn-ghost" id="adminAddAdmin">Сделать админом</button>
         </div>
-        <div id="adminList" class="admin-list"></div>
+        <button type="button" class="btn-ghost" id="adminListToggle" style="width:100%;margin-top:10px">📋 Списки ▾</button>
+        <div id="adminList" class="admin-list hidden"></div>
       </div>
     </section>
 
   </div>
   
+    
+    <!-- CRAFT: отдельный экран, не в нижнем меню -->
+    <!-- переключатель режим: Аукцион ↔ Крафт -->
+    <button type="button" id="modeSwitch" class="mode-switch" aria-label="Сменить режим">
+      <span class="mode-ic mode-ic-main">◎</span>
+      <span class="mode-swap">⇄</span>
+      <span class="mode-ic mode-ic-craft">⚒</span>
+    </button>
+
+    <section id="viewCraft" class="view-craft hidden">
+      <div class="craft-top">
+        <h2>⚒ Крафт / Бартер</h2>
+        <p class="home-hint">Себестоимость по медиане аука · продажа после 5%. Нажми ⇄ чтобы вернуться.</p>
+      </div>
+      <div class="craft-search-row">
+        <input type="text" id="craftQ" placeholder="Название предмета…" autocomplete="off" />
+        <button type="button" class="btn-primary" id="craftSearchBtn">Найти</button>
+      </div>
+      <div id="craftSuggest" class="craft-suggest hidden"></div>
+      <div id="craftBody" class="craft-body">
+        <p class="home-hint">Найди предмет — покажем рецепт, стоимость крафта и профит с продажи.</p>
+      </div>
+    </section>
+
     <nav class="bottom-nav" id="bottomNav">
       <button type="button" class="nav-item active" data-view="home">
         <span class="nav-ic">⌂</span><span class="nav-tx">Главная</span>
@@ -480,6 +505,6 @@
       </button>
     </nav>
 
-  <script src="/static/app.js?v=64"></script>
+  <script src="/static/app.js?v=66"></script>
 </body>
 </html>
