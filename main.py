@@ -69,13 +69,45 @@ CATEGORY_META = [
     {"id": "containers", "name": "Контейнеры и рюкзаки", "icon": "▣"},
     {"id": "bullet", "name": "Патроны", "icon": "•"},
     {"id": "consumable", "name": "Расходники", "icon": "◇"},
-    {"id": "resources", "name": "Материалы", "icon": "⬡"},
-    {"id": "skins", "name": "Облики", "icon": "◐"},
+    {"id": "resources", "name": "Материалы / прото", "icon": "⬡"},
     {"id": "device", "name": "Устройства", "icon": "⚡"},
-    {"id": "other", "name": "Прочее", "icon": "…"},
 ]
 
 ITEM_INDEX: list[dict] = []
+
+# Предметы, которых нет в listing.json EXBO, но они торгуются на аукционе
+EXTRA_AUCTION_ITEMS = [
+    {
+        "id": "rdt1m5ve",
+        "name": "Протоартефакт",
+        "name_l": "протоартефакт",
+        "category": "other/useful",
+        "top": "resources",
+        "color": "DEFAULT",
+        "icon": "",
+    },
+    {
+        "id": "nb0OaSNs",
+        "name": "Протоартефакт стазиса",
+        "name_l": "протоартефакт стазиса",
+        "category": "other/useful",
+        "top": "resources",
+        "color": "DEFAULT",
+        "icon": "",
+    },
+    {
+        "id": "vKJbSN93",
+        "name": "Протоартефакт зажигалки/мороза",
+        "name_l": "протоартефакт зажигалки/мороза",
+        "category": "other/useful",
+        "top": "resources",
+        "color": "DEFAULT",
+        "icon": "",
+    },
+]
+
+
+
 
 app = FastAPI(title="STALZONE Auction Mini App")
 
@@ -97,6 +129,7 @@ async def root():
 
 
 async def load_item_index() -> None:
+    """Индекс только предметов, которыми реально торгуют на аукционе."""
     global ITEM_INDEX
     try:
         async with httpx.AsyncClient(timeout=60.0) as client:
@@ -111,15 +144,33 @@ async def load_item_index() -> None:
                 continue
             lines = ((it.get("name") or {}).get("lines") or {})
             name_ru = lines.get("ru") or lines.get("en") or item_id
+            name_l = name_ru.lower()
+            path_l = path.lower()
+            color = (it.get("color") or "").upper()
+
             parts = [p for p in path.strip("/").split("/") if p]
             if parts and parts[0] == "items":
                 parts = parts[1:]
             raw_top = parts[0] if parts else "other"
             category = "/".join(parts[:-1]) if len(parts) > 1 else raw_top
-            path_l = path.lower()
-            name_l = name_ru.lower()
 
-            # Классификация ближе к игровому аукциону / SC CORE
+            # --- выкидываем то, чего на ауке нет / бартер/квест/скины ---
+            if color in ("QUEST_ITEM", "QUEST"):
+                continue
+            if name_ru.startswith("item.") or name_ru.startswith("brt.") or name_ru.startswith("quest."):
+                continue
+            if "/skins/" in path_l or raw_top == "skins" or "skin/" in path_l:
+                continue
+            # явные скины/краски обликов (не торговые материалы)
+            if name_l.startswith("краска «") or name_l.startswith("облик ") or "камуфляж" in name_l:
+                continue
+            # служебный мусор
+            if any(x in name_l for x in (
+                "тестовый ", "debug", "gm item", "не использовать",
+            )):
+                continue
+
+            # --- категории как в ауке ---
             if raw_top == "artefact":
                 top = "artefact"
             elif raw_top == "weapon":
@@ -136,74 +187,72 @@ async def load_item_index() -> None:
                 top = "consumable"
             elif raw_top == "device":
                 top = "device"
-            elif "skin" in path_l or "skins" in path_l or "краска" in name_l or "облик" in name_l:
-                top = "skins"
-            elif raw_top in ("other", "misc"):
-                resource_kw = (
-                    "камень", "гриб", "плесень", "корень", "руда", "лом",
-                    "провод", "схем", "батаре", "топлив", "ткан", "хитин",
-                    "шкур", "кост", "слиз", "пыльц", "споры", "жетон",
-                    "талон", "маяч", "запис", "семеч", "кулек", "срачник",
-                    "проволок", "процессор", "дрожж", "плазм", "сыворот",
-                    "эссенц", "катализ", "рассол", "ромашк", "часть ",
-                    "деталь", "ящик с ресурс", "протоарт", "прото ",
-                    "аномал",
-                )
-                skin_kw = ("краска", "камуфляж", "облик", "скин", "группы", "новогодн")
-                if "skin" in path_l or "skins" in path_l:
-                    top = "skins"
-                elif any(k in name_l for k in skin_kw):
-                    top = "skins"
-                elif name_ru.startswith("«") and any(
-                    k in name_l for k in ("групп", "хранитель", "танк", "разведчик", "идущий")
+            elif raw_top in ("misc", "other"):
+                # протоартефакты и материалы заточки → resources
+                if (
+                    "протоарт" in name_l
+                    or "прото-арт" in name_l
+                    or "прото арт" in name_l
+                    or name_l.startswith("прото")
+                    or "protoart" in name_l
+                    or "proto-art" in name_l
+                    or "протоцибул" in name_l
                 ):
-                    top = "skins"
-                elif "прото" in name_l or "proto" in path_l:
-                    top = "resources"  # протоартефакты — материалы заточки, в Ресурсах
-                elif any(k in name_l for k in resource_kw):
                     top = "resources"
-                elif name_ru.startswith("item.") or "brt." in name_l:
+                elif any(k in name_l for k in (
+                    "плазм", "катализ", "эссенц", "сыворот", "фрагмент",
+                    "минерал", "батаре", "канистр", "баллон", "реагент",
+                    "изолент", "аммиак", "нефть", "кислот", "ткань",
+                    "дрожж", "колба", "провод", "схем", "процессор",
+                    "инструмент", "запчаст", "модуль", "конвертор",
+                    "энерг", "хитин", "корень", "гриб", "плесень",
+                )):
                     top = "resources"
                 else:
-                    top = "other"
+                    # всё остальное misc с нормальным именем — оставляем в resources
+                    # (на ауке много «прочих» материалов)
+                    top = "resources"
             else:
-                top = raw_top
-            # Бартерный мусор — не на аукционе / не для перекупа
-            junk = (
-                "семеч", "кулек", "срачник", "расписка", "талон на", "жетон ",
-                "запис", "обрывок", "фантики", "этикетк", "наклейк",
-                "пустышк", "хлам", "мусор", "тряпк", "окурок", "крышка от",
-                "болт ", "гайк", "ржав", "битый", "битое",
-            )
-            # Материалы, которыми реально торгуют
-            trade_mat = (
-                "плазм", "прото", "катализ", "эссенц", "сыворот", "энерг",
-                "батаре", "артефакт", "инструмент", "ремонт", "модуль",
-                "обвес", "патрон", "гранат", "аптеч", "еда", "вода",
-                "контейнер", "рюкзак", "броня", "оруж",
-            )
-            if any(j in name_l for j in junk) and not any(t in name_l for t in trade_mat):
-                continue
-            # item.* ключи без нормального имени — обычно бартер/служебное
-            if name_ru.startswith("item.") or name_ru.startswith("brt."):
-                continue
+                top = raw_top if raw_top in (
+                    "artefact", "weapon", "armor", "attachment", "bullet",
+                    "containers", "consumable", "device", "resources",
+                ) else "resources"
+
+            # артефакты-«прото*» из ветки artefact остаются artefact
+            if raw_top == "artefact":
+                top = "artefact"
 
             items.append(
                 {
                     "id": item_id,
                     "name": name_ru,
-                    "name_l": name_ru.lower(),
+                    "name_l": name_l,
                     "category": category,
                     "top": top,
                     "color": it.get("color") or "",
                     "icon": it.get("icon") or "",
                 }
             )
-        ITEM_INDEX = items
-        print(f"Item index loaded: {len(ITEM_INDEX)}")
+
+        # дедуп по id
+        seen = set()
+        uniq = []
+        for it in items:
+            if it["id"] in seen:
+                continue
+            seen.add(it["id"])
+            uniq.append(it)
+        # предметы вне listing.json (протоартефакт и т.п.)
+        for it in EXTRA_AUCTION_ITEMS:
+            if it["id"] not in seen:
+                seen.add(it["id"])
+                uniq.append(dict(it))
+        ITEM_INDEX = uniq
+        print(f"Item index loaded: {len(ITEM_INDEX)} (auctionable, +extra)")
     except Exception as e:
         print("Failed to load item index:", e)
         ITEM_INDEX = []
+
 
 
 async def api_get(path: str, params: dict = None) -> Any:
@@ -1588,19 +1637,6 @@ async def admin_revoke(payload: dict):
 
 
 
-
-@app.post("/api/admin/claim")
-async def admin_claim(payload: dict):
-    """Первый пользователь может стать админом, если список админов пуст."""
-    uid = payload.get("user_id")
-    if not uid:
-        raise HTTPException(400, "no user")
-    ids = _bootstrap_admins()
-    if ids:
-        return {"ok": True, "claimed": False, "admins": sorted(ids)}
-    ids.add(int(uid))
-    _save_admins(ids)
-    return {"ok": True, "claimed": True, "admins": sorted(ids)}
 
 
 @app.post("/api/admin/add")
