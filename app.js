@@ -400,6 +400,7 @@ async function loadCategories() {
     const r = await fetch('/api/categories');
     const d = await r.json();
     const cats = d.categories || [];
+    window._catCache = cats;
     const total = cats.reduce((s, c) => s + (c.count || 0), 0);
     const box = $('#catList');
     box.innerHTML = '';
@@ -410,27 +411,67 @@ async function loadCategories() {
     all.addEventListener('click', () => selectCategory('', 'Все'));
     box.appendChild(all);
     cats.forEach(c => {
+      const wrap = document.createElement('div');
+      wrap.className = 'side-cat-wrap';
       const btn = document.createElement('button');
       btn.type = 'button';
-      btn.className = 'side-item' + (activeCategory === c.id ? ' active' : '');
-      btn.innerHTML = `<span class="side-ico">${escapeHtml(c.icon || '·')}</span><span class="side-name">${escapeHtml(c.name)}</span><span class="side-count">${c.count || ''}</span>`;
-      btn.addEventListener('click', () => selectCategory(c.id, c.name));
-      box.appendChild(btn);
+      btn.className = 'side-item' + (activeCategory === c.id && !activeSub ? ' active' : '');
+      const hasSubs = (c.subs || []).length > 0;
+      btn.innerHTML = `<span class="side-ico">${escapeHtml(c.icon || '·')}</span><span class="side-name">${escapeHtml(c.name)}</span><span class="side-count">${c.count || ''}</span>${hasSubs ? '<span class="side-chev">›</span>' : ''}`;
+      btn.addEventListener('click', () => {
+        if (hasSubs && activeCategory === c.id && !activeSub) {
+          // toggle expand only
+          wrap.classList.toggle('open');
+          return;
+        }
+        if (hasSubs) {
+          wrap.classList.add('open');
+          selectCategory(c.id, c.name, '');
+        } else {
+          selectCategory(c.id, c.name, '');
+        }
+      });
+      wrap.appendChild(btn);
+      if (hasSubs) {
+        const subBox = document.createElement('div');
+        subBox.className = 'side-subs' + (activeCategory === c.id ? ' open' : '');
+        // all in cat
+        const allSub = document.createElement('button');
+        allSub.type = 'button';
+        allSub.className = 'side-sub' + (activeCategory === c.id && !activeSub ? ' active' : '');
+        allSub.textContent = 'Все · ' + (c.count || '');
+        allSub.addEventListener('click', e => { e.stopPropagation(); selectCategory(c.id, c.name, ''); });
+        subBox.appendChild(allSub);
+        (c.subs || []).forEach(s => {
+          const sb = document.createElement('button');
+          sb.type = 'button';
+          sb.className = 'side-sub' + (activeCategory === c.id && activeSub === s.id ? ' active' : '');
+          sb.innerHTML = `<span>${escapeHtml(s.name)}</span><span class="side-count">${s.count || ''}</span>`;
+          sb.addEventListener('click', e => {
+            e.stopPropagation();
+            selectCategory(c.id, c.name + ' / ' + s.name, s.id);
+          });
+          subBox.appendChild(sb);
+        });
+        wrap.appendChild(subBox);
+        if (activeCategory === c.id) wrap.classList.add('open');
+      }
+      box.appendChild(wrap);
     });
   } catch (e) { console.error(e); }
 }
 
-function selectCategory(id, name) {
+function selectCategory(id, name, sub) {
   activeCategory = id || '';
+  activeSub = sub || '';
   $('#activeCatLabel').textContent = name || '';
   closeMenu();
   catalogOffset = 0;
   loadCategories();
   browseCatalog();
-  // switch to market
-  $$('.app-tab').forEach(b => b.classList.toggle('active', b.dataset.view === 'market'));
-  $('#viewHome').classList.add('hidden');
-  $('#viewMarket').classList.remove('hidden');
+  $$('.nav-item').forEach(b => b.classList.toggle('active', b.dataset.view === 'market'));
+  $('#viewHome')?.classList.add('hidden');
+  $('#viewMarket')?.classList.remove('hidden');
 }
 
 async function browseCatalog() {
@@ -439,9 +480,11 @@ async function browseCatalog() {
   $('#toolbar').classList.add('hidden');
   $('#chartBox').classList.add('hidden');
   $('#suggest').classList.add('hidden');
+  $('#greedyWrap')?.classList.add('hidden');
   try {
     const params = new URLSearchParams();
     if (activeCategory) params.set('category', activeCategory);
+    if (activeSub) params.set('sub', activeSub);
     params.set('limit', '80');
     params.set('offset', String(catalogOffset));
     const res = await fetch('/api/search?' + params);
@@ -1180,6 +1223,7 @@ function showSuggest(items, isCatalog) {
       catalogOffset += items.length;
       const params = new URLSearchParams();
       if (activeCategory) params.set('category', activeCategory);
+      if (typeof activeSub !== 'undefined' && activeSub) params.set('sub', activeSub);
       params.set('limit', '80');
       params.set('offset', String(catalogOffset));
       const res = await fetch('/api/search?' + params);
@@ -1195,6 +1239,7 @@ function showSuggest(items, isCatalog) {
       try {
         const params = new URLSearchParams();
         if (activeCategory) params.set('category', activeCategory);
+      if (typeof activeSub !== 'undefined' && activeSub) params.set('sub', activeSub);
         params.set('limit', '80');
         params.set('offset', String(catalogOffset));
         const res = await fetch('/api/search?' + params);
@@ -1277,6 +1322,7 @@ async function selectItem(item) {
     $('#results').classList.remove('hidden');
     $('#toolbar').classList.remove('hidden');
     updateArtifactGates(item);
+    $('#greedyWrap')?.classList.remove('hidden');
     try { loadRarityTable(item.id); } catch (e) { console.error(e); }
     try {
       const lp = rawLots[0] ? (rawLots[0].buyoutPrice || rawLots[0].currentPrice || rawLots[0].startPrice) : null;

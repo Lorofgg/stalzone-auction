@@ -1895,3 +1895,38 @@ body.craft-mode .bottom-nav { opacity: 0.35; pointer-events: none; }
 }
 .cdc-profit { font-size: 0.95rem; font-weight: 800; color: #3dff9a; }
 .cdc-meta { font-size: 0.68rem; color: var(--muted); margin-top: 2px; }
+
+.greedy-toggle.hidden { display: none !important; }
+.greedy-toggle {
+  display: flex; align-items: center; gap: 10px;
+  margin: 8px 0 4px; padding: 10px 12px;
+  border-radius: 14px;
+  border: 1px solid rgba(255,92,106,0.25);
+  background: linear-gradient(145deg, rgba(255,92,106,0.08), rgba(20,24,32,0.9));
+  color: var(--text);
+  font-size: 0.85rem; font-weight: 600;
+}
+.greedy-toggle input { accent-color: #ff5c6a; width: 18px; height: 18px; }
+.greedy-ui { display: flex; align-items: center; gap: 8px; }
+.greedy-ui small { color: var(--muted); font-weight: 500; margin-left: 4px; }
+.greedy-dot {
+  width: 8px; height: 8px; border-radius: 50%;
+  background: #ff5c6a; box-shadow: 0 0 8px rgba(255,92,106,0.7);
+}
+
+.side-cat-wrap { display: flex; flex-direction: column; }
+.side-cat-wrap .side-chev { margin-left: 4px; opacity: 0.5; }
+.side-subs {
+  display: none; flex-direction: column;
+  padding: 0 0 6px 28px; gap: 2px;
+}
+.side-cat-wrap.open .side-subs { display: flex; }
+.side-sub {
+  display: flex; justify-content: space-between; align-items: center;
+  text-align: left; width: 100%;
+  padding: 8px 10px; border-radius: 10px;
+  border: none; background: transparent; color: var(--muted);
+  font-size: 0.82rem;
+}
+.side-sub.active { color: var(--text); background: rgba(61,140,255,0.15); }
+.side-sub .side-count { font-size: 0.72rem; opacity: 0.7; }

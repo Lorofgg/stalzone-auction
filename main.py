@@ -69,17 +69,68 @@ LISTING_URL = os.getenv(
 )
 
 # Порядок и названия как в игровом аукционе (упрощённо)
+
+# Подкатегории = подпапки в базе EXBO (как в игре)
+SUBCATEGORY_NAME = {
+    # weapon
+    "assault_rifle": "Штурмовые винтовки",
+    "submachine_gun": "Пистолеты-пулемёты",
+    "machine_gun": "Пулемёты",
+    "sniper_rifle": "Снайперские винтовки",
+    "shotgun_rifle": "Дробовики",
+    "pistol": "Пистолеты",
+    "heavy": "Тяжёлое оружие",
+    "melee": "Холодное оружие",
+    # armor
+    "clothes": "Одежда",
+    "combat": "Боевые",
+    "combined": "Комбинированные",
+    "scientist": "Научные",
+    "device": "Устройства брони",
+    # artefact
+    "electrophysical": "Электрофизические",
+    "thermal": "Термальные",
+    "gravity": "Гравитационные",
+    "biochemical": "Биохимические",
+    "other_arts": "Прочие",
+    # attachment
+    "barrel": "Стволы",
+    "collimator_sights": "Прицелы",
+    "mag": "Магазины",
+    "forend": "Цевья",
+    "handgrips": "Рукояти",
+    "pistol_handle": "Пистолетные рукояти",
+    "accessory": "Аксессуары",
+    "other": "Прочее",
+    # supply
+    "food": "Еда",
+    "drink": "Напитки",
+    "medicine": "Медицина",
+    # weapon_modules
+    "weapon_module": "Модуль",
+    "weapon_module_core": "Ядро модуля",
+    "weapon_module_remover": "Снятие модуля",
+    # other
+    "skins": "Облики",
+    "armor_motif": "Мотивы брони",
+    "useful": "Полезное",
+}
+
 CATEGORY_META = [
     {"id": "artefact", "name": "Артефакты", "icon": "◆"},
     {"id": "weapon", "name": "Оружие", "icon": "⚔"},
     {"id": "armor", "name": "Броня", "icon": "◼"},
     {"id": "attachment", "name": "Обвесы", "icon": "✚"},
-    {"id": "containers", "name": "Контейнеры", "icon": "▣"},
+    {"id": "weapon_modules", "name": "Оружейные модули", "icon": "⚙"},
     {"id": "bullet", "name": "Патроны", "icon": "•"},
-    {"id": "consumable", "name": "Расходники", "icon": "◇"},
-    {"id": "resources", "name": "Материалы", "icon": "⬡"},
+    {"id": "supply", "name": "Снаряжение", "icon": "◇"},
+    {"id": "medicine", "name": "Медикаменты", "icon": "+"},
+    {"id": "grenade", "name": "Гранаты", "icon": "◉"},
+    {"id": "containers", "name": "Контейнеры", "icon": "▣"},
+    {"id": "backpacks", "name": "Рюкзаки", "icon": "▢"},
     {"id": "device", "name": "Устройства", "icon": "⚡"},
-    {"id": "misc_trade", "name": "Прочее (торг)", "icon": "…"},
+    {"id": "misc", "name": "Разное", "icon": "⬡"},
+    {"id": "other", "name": "Прочее", "icon": "…"},
 ]
 
 ITEM_INDEX: list[dict] = []
@@ -94,7 +145,8 @@ EXTRA_AUCTION_ITEMS = [
         "name": "Протоартефакт",
         "name_l": "протоартефакт",
         "category": "other/useful",
-        "top": "resources",
+        "top": "other",
+        "sub": "useful",
         "color": "DEFAULT",
         "icon": "",
     },
@@ -103,7 +155,8 @@ EXTRA_AUCTION_ITEMS = [
         "name": "Протоартефакт стазиса",
         "name_l": "протоартефакт стазиса",
         "category": "other/useful",
-        "top": "resources",
+        "top": "other",
+        "sub": "useful",
         "color": "DEFAULT",
         "icon": "",
     },
@@ -112,7 +165,8 @@ EXTRA_AUCTION_ITEMS = [
         "name": "Протоартефакт зажигалки/мороза",
         "name_l": "протоартефакт зажигалки/мороза",
         "category": "other/useful",
-        "top": "resources",
+        "top": "other",
+        "sub": "useful",
         "color": "DEFAULT",
         "icon": "",
     },
@@ -246,56 +300,37 @@ async def load_item_index() -> None:
             raw_top = parts[0] if parts else "other"
             category = "/".join(parts[:-1]) if len(parts) > 1 else raw_top
 
-            # --- выкидываем мусор / квест / облики ---
+            # только игровые папки EXBO; без выдуманных категорий
             if color in ("QUEST_ITEM", "QUEST"):
                 continue
             if name_ru.startswith(("item.", "brt.", "quest.")):
                 continue
-            if "/skins/" in path_l or "skin/" in path_l or raw_top == "skins":
+            if "/skins/" in path_l or "skin/" in path_l:
                 continue
-            if name_l.startswith("краска «") or name_l.startswith("облик ") or "камуфляж" in name_l:
+            if name_l.startswith("краска «") or "камуфляж" in name_l:
                 continue
             if any(x in name_l for x in ("тестовый ", "debug", "gm item", "не использовать")):
                 continue
-            # титулы/облики вида «Страж» группы «Норд» — не аук-товар
+            # косметические титулы
             if name_ru.startswith("«") and any(k in name_l for k in (
                 "групп", "арена", "страж", "хранитель", "танк", "разведчик",
                 "идущий", "любимчик", "дрессировщик", "подрывник", "сезон",
+                "отступник", "хозяин", "укротитель", "боевой зверь", "пророк",
             )):
                 continue
 
-            # --- категории ---
-            if raw_top == "artefact" or path_l.startswith("/items/artefact"):
-                top = "artefact"
-            elif raw_top == "weapon" or path_l.startswith("/items/weapon"):
-                top = "weapon"
-            elif raw_top == "armor" or path_l.startswith("/items/armor"):
-                top = "armor"
-            elif raw_top in ("attachment", "weapon_modules") or "/attachment/" in path_l:
-                top = "attachment"
-            elif raw_top == "bullet" or "/bullet/" in path_l:
-                top = "bullet"
-            elif raw_top in ("containers", "backpacks") or "/containers/" in path_l or "/backpacks/" in path_l:
-                top = "containers"
-            elif raw_top in ("supply", "medicine", "grenade") or "/supply/" in path_l or "/medicine/" in path_l or "/grenade/" in path_l:
-                top = "consumable"
-            elif raw_top == "device" or "/device/" in path_l:
-                top = "device"
-            elif raw_top == "misc" or "/misc/" in path_l:
-                top = "resources"  # крафт-материалы
-            elif raw_top == "other" or "/other/" in path_l:
-                # полезные торговые (протоартефакт и т.п.) vs хлам
-                trade_kw = (
-                    "протоарт", "фрагмент", "плазм", "катушк", "инструмент",
-                    "запчаст", "батаре", "энерг", "модуль", "конвертор",
-                    "схем", "процессор", "реагент", "пыл",
-                )
-                if any(k in name_l for k in trade_kw) or "прото" in name_l:
-                    top = "resources"
-                else:
-                    top = "misc_trade"
-            else:
-                top = "misc_trade"
+            # top = как в базе игры (папка items/<top>/...)
+            allowed = {
+                "artefact", "weapon", "armor", "attachment", "weapon_modules",
+                "bullet", "supply", "medicine", "grenade", "containers",
+                "backpacks", "device", "misc", "other",
+            }
+            top = raw_top if raw_top in allowed else "other"
+            item_sub = ""
+            if len(parts) >= 3:
+                item_sub = parts[1]
+            elif len(parts) == 2 and not str(parts[1]).endswith(".json"):
+                item_sub = parts[1]
 
             items.append(
                 {
@@ -304,6 +339,7 @@ async def load_item_index() -> None:
                     "name_l": name_l,
                     "category": category,
                     "top": top,
+                    "sub": item_sub,
                     "color": it.get("color") or "",
                     "icon": it.get("icon") or "",
                 }
@@ -358,6 +394,7 @@ def pack_item(it: dict) -> dict:
         "id": it["id"],
         "name": it["name"],
         "category": it.get("category") or "",
+        "sub": it.get("sub") or "",
         "color": it.get("color") or "",
         "icon": it.get("icon") or "",
     }
@@ -384,33 +421,50 @@ async def status():
 
 
 @app.get("/api/categories")
-async def list_categories():
-    # Бартер/ресурсы не показываем в меню — мусор для перекупа
-    HIDDEN = set()  # ресурсы снова в меню (плазма, протоарты)
-    counts: dict[str, int] = {}
+async def categories():
+    counts: dict = {}
+    subs: dict = {}
     for it in ITEM_INDEX:
-        top = it.get("top") or "other"
-        if top in HIDDEN:
-            continue
-        counts[top] = counts.get(top, 0) + 1
+        t = it.get("top") or "other"
+        counts[t] = counts.get(t, 0) + 1
+        s = it.get("sub") or ""
+        if s:
+            subs.setdefault(t, {})
+            subs[t][s] = subs[t].get(s, 0) + 1
     out = []
     for meta in CATEGORY_META:
-        if meta["id"] in HIDDEN:
-            continue
-        c = counts.get(meta["id"], 0)
-        if c:
-            out.append({**meta, "count": c})
+        cid = meta["id"]
+        sub_list = []
+        for sid, cnt in sorted((subs.get(cid) or {}).items(), key=lambda x: (-x[1], x[0])):
+            sub_list.append({
+                "id": sid,
+                "name": SUBCATEGORY_NAME.get(sid, sid),
+                "count": cnt,
+            })
+        out.append({
+            "id": cid,
+            "name": meta["name"],
+            "icon": meta.get("icon") or "",
+            "count": counts.get(cid, 0),
+            "subs": sub_list,
+        })
+    # extras not in meta
     known = {m["id"] for m in CATEGORY_META}
-    for top, c in sorted(counts.items()):
-        if top not in known and top not in HIDDEN and c:
-            out.append({"id": top, "name": top, "icon": "·", "count": c})
+    for cid, cnt in counts.items():
+        if cid not in known:
+            sub_list = []
+            for sid, c in sorted((subs.get(cid) or {}).items(), key=lambda x: (-x[1], x[0])):
+                sub_list.append({"id": sid, "name": SUBCATEGORY_NAME.get(sid, sid), "count": c})
+            out.append({"id": cid, "name": cid, "icon": "…", "count": cnt, "subs": sub_list})
     return {"categories": out}
+
 
 
 @app.get("/api/search")
 async def search_items(
     q: str = Query(""),
     category: str = Query(""),
+    sub: str = Query(""),
     limit: int = Query(80, ge=1, le=200),
     offset: int = Query(0, ge=0),
 ):
@@ -421,6 +475,9 @@ async def search_items(
     pool = ITEM_INDEX
     if cat:
         pool = [it for it in ITEM_INDEX if (it.get("top") or "").lower() == cat]
+    sub = (sub or "").strip().lower()
+    if sub:
+        pool = [it for it in pool if (it.get("sub") or "").lower() == sub]
     # При текстовом поиске — ВСЕ предметы (плазма, протоарты, бартер)
     # Без запроса и без категории — тоже полный индекс (ресурсы снова видны)
 
@@ -574,7 +631,7 @@ def _pick_sample(max_n: int = 16) -> list:
         ("attachment", 1),
         ("containers", 1),
         ("bullet", 3),
-        ("consumable", 2),
+        ("supply", 2),
     ):
         pool = [it for it in ITEM_INDEX if it.get("top") == cat]
         if not pool:
@@ -851,7 +908,7 @@ async def market_feed(
 
     # если стаков нет — добираем патроны/расходники отдельно
     if len(stacks) < 5:
-        extra = [it for it in ITEM_INDEX if it.get("top") in ("bullet", "consumable", "resources")][:8]
+        extra = [it for it in ITEM_INDEX if it.get("top") in ("bullet", "supply", "misc", "other")][:8]
         for it in extra:
             try:
                 import asyncio as _aio

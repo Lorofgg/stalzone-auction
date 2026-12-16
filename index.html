@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>STALZONE Аукцион</title>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
-  <link rel="stylesheet" href="/static/style.css?v=67" />
+  <link rel="stylesheet" href="/static/style.css?v=70" />
 </head>
 <body>
   <div class="app">
@@ -202,9 +202,9 @@
         <div class="chart-empty hidden" id="chartEmpty">Мало продаж за период</div>
       </div>
 
-      <label class="greedy-toggle" id="greedyWrap">
+      <label class="greedy-toggle hidden" id="greedyWrap">
         <input type="checkbox" id="fGreedy" checked />
-        <span>Без overprice (×10)</span>
+        <span class="greedy-ui"><span class="greedy-dot"></span>Без overprice <small>×10 медианы</small></span>
       </label>
       <div id="results" class="results hidden">
         <div class="tabs">
@@ -509,6 +509,6 @@
       </button>
     </nav>
 
-  <script src="/static/app.js?v=67"></script>
+  <script src="/static/app.js?v=70"></script>
 </body>
 </html>
