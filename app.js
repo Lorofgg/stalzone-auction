@@ -2231,7 +2231,7 @@ async function searchPlayer() {
     list.innerHTML = '<p class="home-hint">Жалоб пока нет</p>';
   } else {
     const reasonLabel = {
-      scam: 'Обман', underpay: 'Цена', ghost: 'Пропал', toxic: 'Токсик', other: 'Другое', trust: 'Надёжный'
+      scam: 'Обман', ghost: 'Пропал', toxic: 'Токсик', scam_deal: 'Развод', other: 'Другое', trust: 'Надёжный'
     };
     list.innerHTML = reps.slice(0, 30).map(r => {
       const tag = r.type === 'like' ? 'trust' : (r.reason || 'other');

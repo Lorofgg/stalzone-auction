@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>STALZONE Аукцион</title>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
-  <link rel="stylesheet" href="/static/style.css?v=59" />
+  <link rel="stylesheet" href="/static/style.css?v=61" />
 </head>
 <body>
   <div class="app">
@@ -361,12 +361,12 @@
         <div class="tool-title">Жалоба на <span id="plRepName"></span></div>
         <select id="plRepReason">
           <option value="scam">Обман / не отправил</option>
-          <option value="underpay">Кинул на цене</option>
           <option value="ghost">Пропал после договорённости</option>
-          <option value="toxic">Токсик / развод</option>
+          <option value="toxic">Токсик</option>
+          <option value="scam_deal">Развод</option>
           <option value="other">Другое</option>
         </select>
-        <textarea id="plRepText" rows="3" placeholder="Кратко что случилось (без доксов)"></textarea>
+        <textarea id="plRepText" rows="3" placeholder="Кратко что случилось"></textarea>
         <div class="pl-actions">
           <button type="button" class="btn-primary" id="plRepSend">Отправить</button>
           <button type="button" class="btn-ghost" id="plRepCancel">Отмена</button>
@@ -481,6 +481,6 @@
       </button>
     </nav>
 
-  <script src="/static/app.js?v=59"></script>
+  <script src="/static/app.js?v=61"></script>
 </body>
 </html>

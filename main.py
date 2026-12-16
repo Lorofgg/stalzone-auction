@@ -1402,9 +1402,9 @@ def _save_trust(data: dict) -> None:
 
 def _trust_score(entry: dict) -> int:
     likes = int(entry.get("likes") or 0)
-    reports = entry.get("reports") or []
-    # likes +10 each, report -15, floor 0 ceil 100, base 50
-    score = 50 + likes * 8 - len(reports) * 12
+    reps = [r for r in (entry.get("reports") or []) if r.get("type") != "like"]
+    # likes +, real reports -, likes never count as reports
+    score = 50 + likes * 8 - len(reps) * 12
     return max(0, min(100, score))
 
 
@@ -1431,12 +1431,14 @@ async def api_trust_get(name: str):
     key = name.strip().lower()
     data = _load_trust()
     entry = data.get(key) or {"likes": 0, "reports": [], "liked_by": []}
+    reps = entry.get("reports") or []
+    real = [r for r in reps if r.get("type") != "like"]
     return {
         "name": name.strip(),
         "score": _trust_score(entry),
         "likes": entry.get("likes") or 0,
-        "reports_count": len(entry.get("reports") or []),
-        "reports": list(reversed(entry.get("reports") or []))[:40],
+        "reports_count": len(real),
+        "reports": list(reversed(reps))[:40],
     }
 
 
@@ -1451,7 +1453,6 @@ async def api_trust_like(name: str, body: dict = None):
     if uid and uid not in liked:
         liked.append(uid)
         entry["likes"] = len(liked)
-        # also log as positive report
         entry.setdefault("reports", []).append({
             "type": "like", "reason": "trust", "text": "Отмечен как надёжный",
             "ts": int(__import__("time").time() * 1000), "uid": uid,
