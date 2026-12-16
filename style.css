@@ -2518,3 +2518,99 @@ header h1 {
   color: var(--muted);
 }
 .slider-row input[type=range] { flex: 1; }
+
+
+/* ========== UI FIX v76 ========== */
+/* меню не должно форситься display:grid когда hidden */
+.menu-btn.hidden,
+#menuBtn.hidden {
+  display: none !important;
+}
+
+/* единые скругления */
+button, .btn-primary, .btn-ghost, .btn-icon,
+input, select, textarea,
+.lot-card, .feed-card, .mover-row, .craft-rec, .craft-hero,
+.movers-box, .home-fav-block, .deals-controls, .paywall-card,
+.filters-toggle, .filters-panel, .suggest, .side-item, .side-sub,
+.nav-item, .feed-tab, .mode-badge, .mode-switch, .craft-deal-card,
+.greedy-toggle, #adminPanel, .profile-card {
+  border-radius: 14px !important;
+}
+.feed-tab, .mode-badge, .mode-switch {
+  border-radius: 999px !important;
+}
+.btn-icon, .menu-btn, .mover-ico {
+  border-radius: 12px !important;
+}
+
+/* refresh кнопка ленты */
+.feed-bar .btn-icon,
+#refreshDeals {
+  width: 36px !important;
+  height: 36px !important;
+  border-radius: 12px !important;
+  border: 1px solid var(--border) !important;
+  background: rgba(255,255,255,0.06) !important;
+  color: var(--text) !important;
+  display: grid !important;
+  place-items: center !important;
+  padding: 0 !important;
+  flex-shrink: 0 !important;
+}
+
+/* переключатель крафта — над центром навбара, не на контенте */
+.mode-switch {
+  position: fixed !important;
+  left: 50% !important;
+  right: auto !important;
+  transform: translateX(-50%) !important;
+  bottom: calc(64px + env(safe-area-inset-bottom, 0px)) !important;
+  z-index: 36 !important;
+  padding: 5px 10px !important;
+  gap: 6px !important;
+  min-height: 40px;
+  border-radius: 999px !important;
+  border: 1px solid rgba(255,255,255,0.12) !important;
+  background: rgba(16, 20, 30, 0.92) !important;
+  backdrop-filter: blur(12px);
+  box-shadow: 0 8px 24px rgba(0,0,0,0.4) !important;
+}
+.mode-switch .mode-ic {
+  width: 28px !important;
+  height: 28px !important;
+  border-radius: 9px !important;
+  font-size: 0.85rem !important;
+}
+.mode-switch:active {
+  transform: translateX(-50%) scale(0.97) !important;
+}
+
+/* контент не залезает под switch + nav */
+.app {
+  padding-bottom: calc(118px + env(safe-area-inset-bottom)) !important;
+}
+#viewCraft {
+  padding-bottom: calc(120px + env(safe-area-inset-bottom)) !important;
+}
+
+/* header ровный */
+header {
+  display: flex !important;
+  align-items: center !important;
+  gap: 10px !important;
+}
+header h1 {
+  flex: 1 !important;
+  min-width: 0 !important;
+}
+
+/* вкладки ленты ровные */
+.feed-tab {
+  padding: 8px 14px !important;
+  font-size: 0.8rem !important;
+  font-weight: 700 !important;
+}
+.feed-tab.active {
+  border-radius: 999px !important;
+}

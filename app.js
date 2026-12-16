@@ -21,7 +21,8 @@ function switchView(v) {
     $('#viewPortfolio')?.classList.toggle('hidden', v !== 'portfolio');
     $('#viewPlayer')?.classList.toggle('hidden', v !== 'player');
     $('#viewProfile')?.classList.toggle('hidden', v !== 'profile');
-    $('#menuBtn')?.classList.toggle('hidden', v === 'home' || v === 'profile' || v === 'portfolio' || v === 'player');
+    // меню категорий только на Рынке
+    $('#menuBtn')?.classList.toggle('hidden', v !== 'market');
     if (v === 'home') {
       try { closeMenu(); } catch {}
       loadHome();
@@ -2442,6 +2443,7 @@ function setCraftMode(on) {
     nav?.classList.add('nav-dimmed');
     sw?.classList.add('is-craft');
     document.body.classList.add('craft-mode');
+    $('#menuBtn')?.classList.add('hidden');
     loadCraftDeals();
   } else {
     craft?.classList.add('hidden');
@@ -2569,3 +2571,6 @@ async function loadCraftItem(id) {
     body.innerHTML = '<p class="home-hint">Ошибка: ' + escapeHtml(e.message || String(e)) + '</p>';
   }
 }
+
+// меню скрыто пока не рынок
+try { $('#menuBtn')?.classList.add('hidden'); } catch {}
