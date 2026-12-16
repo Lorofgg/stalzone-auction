@@ -28,6 +28,24 @@ from aiogram.enums import ParseMode
 
 load_dotenv()
 
+# ---------- persistent storage (Render: mount disk, DATA_DIR=/var/data) ----------
+DATA_DIR = Path(os.getenv("DATA_DIR") or (Path(__file__).resolve().parent / "data"))
+try:
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+except Exception as e:
+    print("DATA_DIR mkdir", e)
+
+def _data_path(name: str) -> Path:
+    return DATA_DIR / name
+
+SUBS_FILE = str(_data_path("subs.json"))
+ADMINS_FILE = str(_data_path("admins.json"))
+USER_DATA_FILE = str(_data_path("user_data.json"))
+TRUST_PATH = _data_path("trust.json")
+_ADMIN_IDS_CACHE: set | None = None
+_SUBS_CACHE: dict | None = None
+
+
 CLIENT_ID = os.getenv("CLIENT_ID", "").strip()
 CLIENT_SECRET = os.getenv("CLIENT_SECRET", "").strip()
 BOT_TOKEN = os.getenv("BOT_TOKEN")
@@ -968,7 +986,6 @@ async def market_feed(
 # --- Telegram alerts ---
 
 _ALERT_SUBS: dict = {}
-USER_DATA_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "user_data.json")
 
 
 def _load_user_data() -> dict:
@@ -1343,15 +1360,18 @@ async def _notify_deals_loop():
 
 
 # ---------- подписки (Stars) ----------
-SUBS_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "subs.json")
-ADMINS_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "admins.json")
+
+
 PLANS = {
     "week": {"stars": 50, "days": 7, "title": "STALZONE Premium 7 days"},
     "month": {"stars": 150, "days": 30, "title": "STALZONE Premium 30 days"},
 }
 
-# Стартовые админы из env: ADMIN_IDS=123,456
+# Стартовые админы из env: ADMIN_IDS=123,456 + admins.json в DATA_DIR
 def _bootstrap_admins() -> set:
+    global _ADMIN_IDS_CACHE
+    if _ADMIN_IDS_CACHE is not None:
+        return set(_ADMIN_IDS_CACHE)
     import json
     ids = set()
     raw = (os.getenv("ADMIN_IDS") or "").strip()
@@ -1360,23 +1380,30 @@ def _bootstrap_admins() -> set:
         if part.isdigit():
             ids.add(int(part))
     try:
-        if os.path.exists(ADMINS_FILE):
-            with open(ADMINS_FILE, "r", encoding="utf-8") as f:
+        path = Path(ADMINS_FILE)
+        if path.exists():
+            with open(path, "r", encoding="utf-8") as f:
                 data = json.load(f)
             for x in data.get("ids") or []:
                 ids.add(int(x))
     except Exception as e:
         print("admins load", e)
-    return ids
+    _ADMIN_IDS_CACHE = set(ids)
+    return set(ids)
 
 
 def _save_admins(ids: set) -> None:
+    global _ADMIN_IDS_CACHE
     import json
+    _ADMIN_IDS_CACHE = set(ids)
     try:
-        with open(ADMINS_FILE, "w", encoding="utf-8") as f:
-            json.dump({"ids": sorted(ids)}, f, ensure_ascii=False, indent=2)
+        path = Path(ADMINS_FILE)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump({"ids": sorted(int(x) for x in ids)}, f, ensure_ascii=False, indent=2)
+        print("admins saved", sorted(ids), "->", path)
     except Exception as e:
-        print("admins save", e)
+        print("admins save FAIL", e)
 
 
 def is_admin(user_id) -> bool:
@@ -1394,23 +1421,34 @@ def has_premium(user_id) -> bool:
 
 
 def _load_subs() -> dict:
+    global _SUBS_CACHE
+    if _SUBS_CACHE is not None:
+        return dict(_SUBS_CACHE)
     import json
     try:
-        if os.path.exists(SUBS_FILE):
-            with open(SUBS_FILE, "r", encoding="utf-8") as f:
-                return json.load(f)
+        path = Path(SUBS_FILE)
+        if path.exists():
+            with open(path, "r", encoding="utf-8") as f:
+                _SUBS_CACHE = json.load(f)
+                return dict(_SUBS_CACHE)
     except Exception as e:
         print("subs load", e)
+    _SUBS_CACHE = {}
     return {}
 
 
 def _save_subs(data: dict) -> None:
+    global _SUBS_CACHE
     import json
+    _SUBS_CACHE = dict(data)
     try:
-        with open(SUBS_FILE, "w", encoding="utf-8") as f:
+        path = Path(SUBS_FILE)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with open(path, "w", encoding="utf-8") as f:
             json.dump(data, f, ensure_ascii=False, indent=2)
+        print("subs saved", len(data), "->", path)
     except Exception as e:
-        print("subs save", e)
+        print("subs save FAIL", e)
 
 
 def get_sub(user_id) -> dict | None:
@@ -1564,7 +1602,6 @@ async def api_movers(region: str = Query("RU"), limit: int = Query(8, ge=1, le=2
 
 
 # ----- player profile + trust factor -----
-TRUST_PATH = Path(__file__).resolve().parent / "trust.json"
 
 
 def _load_trust() -> dict:

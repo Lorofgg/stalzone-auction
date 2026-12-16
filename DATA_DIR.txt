@@ -1,0 +1,15 @@
+STALZONE persistence
+====================
+Админы, подписки, trust и user_data пишутся в DATA_DIR.
+
+По умолчанию: ./data рядом с main.py
+
+На Render (важно!):
+1. Dashboard → ваш сервис → Disks → Add Disk
+2. Mount path: /var/data
+3. Environment → DATA_DIR = /var/data
+4. Redeploy
+
+Без диска файлы сотрутся при каждом деплое/рестарте free-инстанса.
+
+Также можно держать себя в ADMIN_IDS=123456789 (env) — этот id всегда админ.
