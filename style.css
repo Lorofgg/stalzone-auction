@@ -1773,9 +1773,10 @@ input:focus {
 /* CRAFT FAB + sheet */
 .mode-switch {
   position: fixed;
-  left: 50%;
-  transform: translateX(-50%);
-  bottom: calc(96px + env(safe-area-inset-bottom, 0px));
+  right: 12px;
+  left: auto;
+  transform: none;
+  bottom: calc(118px + env(safe-area-inset-bottom, 0px));
   z-index: 45;
   display: flex;
   align-items: center;
@@ -1807,7 +1808,7 @@ input:focus {
   background: rgba(240,180,41,0.22);
   box-shadow: 0 0 0 1px rgba(240,180,41,0.45);
 }
-.mode-switch:active { transform: translateX(-50%) scale(0.97); }
+.mode-switch:active { transform: scale(0.97); }
 .view-craft {
   min-height: 100%;
   padding: 12px 14px calc(120px + env(safe-area-inset-bottom));
@@ -1930,3 +1931,19 @@ body.craft-mode .bottom-nav { opacity: 0.35; pointer-events: none; }
 }
 .side-sub.active { color: var(--text); background: rgba(61,140,255,0.15); }
 .side-sub .side-count { font-size: 0.72rem; opacity: 0.7; }
+
+.side-item-row {
+  display: flex; align-items: stretch; gap: 2px;
+  border-radius: 12px;
+}
+.side-item-row.active { background: rgba(61,140,255,0.12); }
+.side-item-row .side-item-main {
+  flex: 1; border-radius: 12px;
+}
+.side-chev-btn {
+  width: 40px; flex-shrink: 0;
+  border: none; background: transparent;
+  color: var(--muted); font-size: 1rem;
+  border-radius: 12px;
+}
+.side-chev-btn:active { background: rgba(255,255,255,0.06); }

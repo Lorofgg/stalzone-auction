@@ -403,45 +403,55 @@ async function loadCategories() {
     window._catCache = cats;
     const total = cats.reduce((s, c) => s + (c.count || 0), 0);
     const box = $('#catList');
+    if (!box) return;
     box.innerHTML = '';
     const all = document.createElement('button');
     all.type = 'button';
     all.className = 'side-item' + (!activeCategory ? ' active' : '');
-    all.innerHTML = `<span class="side-ico">☰</span><span class="side-name">Все</span><span class="side-count">${total}</span>`;
-    all.addEventListener('click', () => selectCategory('', 'Все'));
+    all.innerHTML = `<span class="side-ico">☰</span><span class="side-name">Все предметы</span><span class="side-count">${total}</span>`;
+    all.addEventListener('click', () => applyCategory('', 'Все предметы', '', true));
     box.appendChild(all);
     cats.forEach(c => {
       const wrap = document.createElement('div');
-      wrap.className = 'side-cat-wrap';
+      wrap.className = 'side-cat-wrap' + (activeCategory === c.id ? ' open' : '');
+      const hasSubs = (c.subs || []).length > 0;
+      const row = document.createElement('div');
+      row.className = 'side-item-row' + (activeCategory === c.id && !activeSub ? ' active' : '');
+
       const btn = document.createElement('button');
       btn.type = 'button';
-      btn.className = 'side-item' + (activeCategory === c.id && !activeSub ? ' active' : '');
-      const hasSubs = (c.subs || []).length > 0;
-      btn.innerHTML = `<span class="side-ico">${escapeHtml(c.icon || '·')}</span><span class="side-name">${escapeHtml(c.name)}</span><span class="side-count">${c.count || ''}</span>${hasSubs ? '<span class="side-chev">›</span>' : ''}`;
-      btn.addEventListener('click', () => {
-        if (hasSubs && activeCategory === c.id && !activeSub) {
-          // toggle expand only
-          wrap.classList.toggle('open');
-          return;
-        }
-        if (hasSubs) {
-          wrap.classList.add('open');
-          selectCategory(c.id, c.name, '');
-        } else {
-          selectCategory(c.id, c.name, '');
-        }
-      });
-      wrap.appendChild(btn);
+      btn.className = 'side-item side-item-main';
+      btn.innerHTML = `<span class="side-ico">${escapeHtml(c.icon || '·')}</span><span class="side-name">${escapeHtml(c.name)}</span><span class="side-count">${c.count || ''}</span>`;
+      // клик по названию = вся категория, закрыть меню
+      btn.addEventListener('click', () => applyCategory(c.id, c.name, '', true));
+      row.appendChild(btn);
+
+      if (hasSubs) {
+        const chev = document.createElement('button');
+        chev.type = 'button';
+        chev.className = 'side-chev-btn';
+        chev.setAttribute('aria-label', 'Подкатегории');
+        chev.textContent = wrap.classList.contains('open') ? '▾' : '›';
+        chev.addEventListener('click', e => {
+          e.stopPropagation();
+          const open = !wrap.classList.contains('open');
+          box.querySelectorAll('.side-cat-wrap.open').forEach(w => {
+            if (w !== wrap) {
+              w.classList.remove('open');
+              const b = w.querySelector('.side-chev-btn');
+              if (b) b.textContent = '›';
+            }
+          });
+          wrap.classList.toggle('open', open);
+          chev.textContent = open ? '▾' : '›';
+        });
+        row.appendChild(chev);
+      }
+      wrap.appendChild(row);
+
       if (hasSubs) {
         const subBox = document.createElement('div');
-        subBox.className = 'side-subs' + (activeCategory === c.id ? ' open' : '');
-        // all in cat
-        const allSub = document.createElement('button');
-        allSub.type = 'button';
-        allSub.className = 'side-sub' + (activeCategory === c.id && !activeSub ? ' active' : '');
-        allSub.textContent = 'Все · ' + (c.count || '');
-        allSub.addEventListener('click', e => { e.stopPropagation(); selectCategory(c.id, c.name, ''); });
-        subBox.appendChild(allSub);
+        subBox.className = 'side-subs';
         (c.subs || []).forEach(s => {
           const sb = document.createElement('button');
           sb.type = 'button';
@@ -449,29 +459,43 @@ async function loadCategories() {
           sb.innerHTML = `<span>${escapeHtml(s.name)}</span><span class="side-count">${s.count || ''}</span>`;
           sb.addEventListener('click', e => {
             e.stopPropagation();
-            selectCategory(c.id, c.name + ' / ' + s.name, s.id);
+            applyCategory(c.id, c.name + ' / ' + s.name, s.id, true);
           });
           subBox.appendChild(sb);
         });
         wrap.appendChild(subBox);
-        if (activeCategory === c.id) wrap.classList.add('open');
       }
       box.appendChild(wrap);
     });
   } catch (e) { console.error(e); }
 }
 
-function selectCategory(id, name, sub) {
+/** closeMenu=true только когда выбор окончательный */
+function applyCategory(id, name, sub, closeMenuFlag) {
   activeCategory = id || '';
   activeSub = sub || '';
-  $('#activeCatLabel').textContent = name || '';
-  closeMenu();
+  const lab = $('#activeCatLabel');
+  if (lab) lab.textContent = name || '';
   catalogOffset = 0;
-  loadCategories();
-  browseCatalog();
   $$('.nav-item').forEach(b => b.classList.toggle('active', b.dataset.view === 'market'));
   $('#viewHome')?.classList.add('hidden');
   $('#viewMarket')?.classList.remove('hidden');
+  browseCatalog();
+  if (closeMenuFlag) {
+    closeMenu();
+    loadCategories(); // обновить active-подсветку
+  } else {
+    // обновить подсветку без пересборки всего (меню открыто)
+    const box = $('#catList');
+    if (box) {
+      box.querySelectorAll('.side-item').forEach(el => el.classList.remove('active'));
+      box.querySelectorAll('.side-sub').forEach(el => el.classList.remove('active'));
+    }
+  }
+}
+
+function selectCategory(id, name, sub) {
+  applyCategory(id, name, sub, true);
 }
 
 async function browseCatalog() {
