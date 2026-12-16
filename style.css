@@ -1653,9 +1653,22 @@ input:focus {
 .name-cell .buy-lot-btn { margin-top: 6px; }
 
 /* admin ONLY on profile */
-#adminPanel { display: none !important; }
-#viewProfile:not(.hidden) #adminPanel:not(.hidden) { display: block !important; }
-#viewHome #adminPanel, #viewMarket #adminPanel, #viewPortfolio #adminPanel { display: none !important; }
+/* admin panel only when not .hidden */
+#adminPanel.hidden { display: none !important; }
+#adminPanel:not(.hidden) {
+  display: block !important;
+  margin-top: 14px;
+  padding: 14px;
+  border-radius: 16px;
+  border: 1px solid rgba(240,180,41,0.35);
+  background: linear-gradient(145deg, #2a2418, #1a1812);
+}
+#adminPanel h3 { color: #f0b429; margin: 0 0 8px; }
+.admin-row { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+.admin-row button { flex: 1; min-width: 120px; }
+.admin-list { margin-top: 12px; font-size: 0.8rem; color: var(--muted); }
+.admin-list .al-row { padding: 6px 0; border-bottom: 1px solid var(--border); }
+.admin-list code { color: #9bb0ff; }
 
 /* compact item names */
 .item-title { font-size: 0.82rem !important; line-height: 1.2; display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 42vw; }

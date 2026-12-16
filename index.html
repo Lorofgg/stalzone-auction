@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>STALZONE Аукцион</title>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
-  <link rel="stylesheet" href="/static/style.css?v=61" />
+  <link rel="stylesheet" href="/static/style.css?v=62" />
 </head>
 <body>
   <div class="app">
@@ -440,25 +440,24 @@
             <div class="tool-title">Чёрный список</div>
             <div id="blackList" class="mini-list">Пока пусто</div>
           </div>
-</div>
-        </div>
+      </div><!-- /tools-panel -->
 
-        <div id="adminPanel" class="admin-panel hidden">
-          <h3>Админ</h3>
-          <p class="home-hint">Выдача доступа без оплаты. ID смотри в Профиле у человека.</p>
-          <label class="f-label">User ID
-            <input type="text" id="adminUserId" inputmode="numeric" placeholder="123456789" />
-          </label>
-          <div class="admin-row">
-            <button type="button" class="btn-primary" id="adminGrantWeek">+7 дней</button>
-            <button type="button" class="btn-primary" id="adminGrantMonth">+30 дней</button>
-          </div>
-          <div class="admin-row">
-            <button type="button" class="btn-ghost" id="adminRevoke">Снять</button>
-            <button type="button" class="btn-ghost" id="adminAddAdmin">Сделать админом</button>
-          </div>
-          <div id="adminList" class="admin-list hidden"></div>
-</div>
+      <div id="adminPanel" class="admin-panel hidden">
+        <h3>👑 Админ — выдача подписок</h3>
+        <p class="home-hint">Вставь Telegram User ID человека (виден в его Профиле) и выдай доступ.</p>
+        <label class="f-label">User ID
+          <input type="text" id="adminUserId" inputmode="numeric" placeholder="123456789" />
+        </label>
+        <div class="admin-row">
+          <button type="button" class="btn-primary" id="adminGrantWeek">+7 дней</button>
+          <button type="button" class="btn-primary" id="adminGrantMonth">+30 дней</button>
+        </div>
+        <div class="admin-row">
+          <button type="button" class="btn-ghost" id="adminRevoke">Снять доступ</button>
+          <button type="button" class="btn-ghost" id="adminAddAdmin">Сделать админом</button>
+        </div>
+        <div id="adminList" class="admin-list"></div>
+      </div>
     </section>
 
   </div>
@@ -481,6 +480,6 @@
       </button>
     </nav>
 
-  <script src="/static/app.js?v=61"></script>
+  <script src="/static/app.js?v=62"></script>
 </body>
 </html>

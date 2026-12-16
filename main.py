@@ -1587,6 +1587,22 @@ async def admin_revoke(payload: dict):
     return {"ok": True, "user_id": uid}
 
 
+
+
+@app.post("/api/admin/claim")
+async def admin_claim(payload: dict):
+    """Первый пользователь может стать админом, если список админов пуст."""
+    uid = payload.get("user_id")
+    if not uid:
+        raise HTTPException(400, "no user")
+    ids = _bootstrap_admins()
+    if ids:
+        return {"ok": True, "claimed": False, "admins": sorted(ids)}
+    ids.add(int(uid))
+    _save_admins(ids)
+    return {"ok": True, "claimed": True, "admins": sorted(ids)}
+
+
 @app.post("/api/admin/add")
 async def admin_add(payload: dict):
     admin_id = payload.get("admin_id")

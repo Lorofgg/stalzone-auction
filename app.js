@@ -1390,6 +1390,7 @@ async function refreshProfile() {
       } else {
         st.textContent = 'Подписки нет — Рынок бесплатный, Главная по подписке';
         $('#adminPanel')?.classList.add('hidden');
+        tryClaimAdmin();
       }
     }
     const wall = $('#paywall');
@@ -2328,3 +2329,25 @@ fRarity?.addEventListener('change', () => {
   applySort();
   updateArtifactGates(currentItem);
 });
+
+
+/* admin: if server has zero admins, allow first user to claim */
+async function tryClaimAdmin() {
+  const uid = tgUid();
+  if (!uid) return;
+  try {
+    const r = await fetch('/api/admin/claim', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ user_id: uid }),
+    });
+    const d = await r.json().catch(() => ({}));
+    if (d.ok && d.claimed) {
+      window.isAdmin = true;
+      $('#adminPanel')?.classList.remove('hidden');
+      loadAdminList();
+      const st = $('#profileStatus');
+      if (st) { st.innerHTML = '👑 Админ — полный доступ'; st.classList.add('ok'); }
+    }
+  } catch (e) { console.error(e); }
+}
