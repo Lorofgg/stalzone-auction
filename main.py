@@ -74,11 +74,12 @@ CATEGORY_META = [
     {"id": "weapon", "name": "Оружие", "icon": "⚔"},
     {"id": "armor", "name": "Броня", "icon": "◼"},
     {"id": "attachment", "name": "Обвесы", "icon": "✚"},
-    {"id": "containers", "name": "Контейнеры и рюкзаки", "icon": "▣"},
+    {"id": "containers", "name": "Контейнеры", "icon": "▣"},
     {"id": "bullet", "name": "Патроны", "icon": "•"},
     {"id": "consumable", "name": "Расходники", "icon": "◇"},
-    {"id": "resources", "name": "Материалы / прото", "icon": "⬡"},
+    {"id": "resources", "name": "Материалы", "icon": "⬡"},
     {"id": "device", "name": "Устройства", "icon": "⚡"},
+    {"id": "misc_trade", "name": "Прочее (торг)", "icon": "…"},
 ]
 
 ITEM_INDEX: list[dict] = []
@@ -245,73 +246,56 @@ async def load_item_index() -> None:
             raw_top = parts[0] if parts else "other"
             category = "/".join(parts[:-1]) if len(parts) > 1 else raw_top
 
-            # --- выкидываем то, чего на ауке нет / бартер/квест/скины ---
+            # --- выкидываем мусор / квест / облики ---
             if color in ("QUEST_ITEM", "QUEST"):
                 continue
-            if name_ru.startswith("item.") or name_ru.startswith("brt.") or name_ru.startswith("quest."):
+            if name_ru.startswith(("item.", "brt.", "quest.")):
                 continue
-            if "/skins/" in path_l or raw_top == "skins" or "skin/" in path_l:
+            if "/skins/" in path_l or "skin/" in path_l or raw_top == "skins":
                 continue
-            # явные скины/краски обликов (не торговые материалы)
             if name_l.startswith("краска «") or name_l.startswith("облик ") or "камуфляж" in name_l:
                 continue
-            # служебный мусор
-            if any(x in name_l for x in (
-                "тестовый ", "debug", "gm item", "не использовать",
+            if any(x in name_l for x in ("тестовый ", "debug", "gm item", "не использовать")):
+                continue
+            # титулы/облики вида «Страж» группы «Норд» — не аук-товар
+            if name_ru.startswith("«") and any(k in name_l for k in (
+                "групп", "арена", "страж", "хранитель", "танк", "разведчик",
+                "идущий", "любимчик", "дрессировщик", "подрывник", "сезон",
             )):
                 continue
 
-            # --- категории как в ауке ---
-            if raw_top == "artefact":
+            # --- категории ---
+            if raw_top == "artefact" or path_l.startswith("/items/artefact"):
                 top = "artefact"
-            elif raw_top == "weapon":
+            elif raw_top == "weapon" or path_l.startswith("/items/weapon"):
                 top = "weapon"
-            elif raw_top == "armor":
+            elif raw_top == "armor" or path_l.startswith("/items/armor"):
                 top = "armor"
-            elif raw_top in ("attachment", "weapon_modules"):
+            elif raw_top in ("attachment", "weapon_modules") or "/attachment/" in path_l:
                 top = "attachment"
-            elif raw_top == "bullet":
+            elif raw_top == "bullet" or "/bullet/" in path_l:
                 top = "bullet"
-            elif raw_top in ("containers", "backpacks"):
+            elif raw_top in ("containers", "backpacks") or "/containers/" in path_l or "/backpacks/" in path_l:
                 top = "containers"
-            elif raw_top in ("supply", "medicine", "grenade"):
+            elif raw_top in ("supply", "medicine", "grenade") or "/supply/" in path_l or "/medicine/" in path_l or "/grenade/" in path_l:
                 top = "consumable"
-            elif raw_top == "device":
+            elif raw_top == "device" or "/device/" in path_l:
                 top = "device"
-            elif raw_top in ("misc", "other"):
-                # протоартефакты и материалы заточки → resources
-                if (
-                    "протоарт" in name_l
-                    or "прото-арт" in name_l
-                    or "прото арт" in name_l
-                    or name_l.startswith("прото")
-                    or "protoart" in name_l
-                    or "proto-art" in name_l
-                    or "протоцибул" in name_l
-                ):
-                    top = "resources"
-                elif any(k in name_l for k in (
-                    "плазм", "катализ", "эссенц", "сыворот", "фрагмент",
-                    "минерал", "батаре", "канистр", "баллон", "реагент",
-                    "изолент", "аммиак", "нефть", "кислот", "ткань",
-                    "дрожж", "колба", "провод", "схем", "процессор",
-                    "инструмент", "запчаст", "модуль", "конвертор",
-                    "энерг", "хитин", "корень", "гриб", "плесень",
-                )):
+            elif raw_top == "misc" or "/misc/" in path_l:
+                top = "resources"  # крафт-материалы
+            elif raw_top == "other" or "/other/" in path_l:
+                # полезные торговые (протоартефакт и т.п.) vs хлам
+                trade_kw = (
+                    "протоарт", "фрагмент", "плазм", "катушк", "инструмент",
+                    "запчаст", "батаре", "энерг", "модуль", "конвертор",
+                    "схем", "процессор", "реагент", "пыл",
+                )
+                if any(k in name_l for k in trade_kw) or "прото" in name_l:
                     top = "resources"
                 else:
-                    # всё остальное misc с нормальным именем — оставляем в resources
-                    # (на ауке много «прочих» материалов)
-                    top = "resources"
+                    top = "misc_trade"
             else:
-                top = raw_top if raw_top in (
-                    "artefact", "weapon", "armor", "attachment", "bullet",
-                    "containers", "consumable", "device", "resources",
-                ) else "resources"
-
-            # артефакты-«прото*» из ветки artefact остаются artefact
-            if raw_top == "artefact":
-                top = "artefact"
+                top = "misc_trade"
 
             items.append(
                 {
@@ -1659,6 +1643,65 @@ async def _median_unit(region: str, item_id: str) -> float | None:
         return units[len(units) // 2]
     except Exception:
         return None
+
+
+
+
+@app.get("/api/craft/deals")
+async def craft_deals(region: str = Query("RU"), limit: int = Query(12, ge=1, le=20)):
+    """Горизонтальная подборка выгодных крафтов (быстрая выборка)."""
+    import asyncio, random
+
+    # кандидаты: hideout recipes with few ingredients
+    cands = []
+    for rid, recs in CRAFT_BY_RESULT.items():
+        for rec in recs:
+            if rec.get("type") != "hideout":
+                continue
+            ings = rec.get("ingredients") or []
+            if not ings or len(ings) > 6:
+                continue
+            cands.append((rid, rec))
+    if not cands:
+        return {"deals": []}
+    random.shuffle(cands)
+    cands = cands[:18]
+
+    async def one(rid, rec):
+        sell = await _median_unit(region, rid)
+        if not sell:
+            return None
+        cost = float(rec.get("money_cost") or 0)
+        missing = 0
+        for ing in rec.get("ingredients") or []:
+            u = await _median_unit(region, ing["id"])
+            if u is None:
+                missing += 1
+                continue
+            cost += u * int(ing.get("amount") or 1)
+        if missing > 1:
+            return None
+        res_amt = max(1, int(rec.get("result_amount") or 1))
+        cost_per = cost / res_amt
+        net = sell * 0.95
+        profit = net - cost_per
+        if profit < 500:  # отсекаем копейки
+            return None
+        it = _item_brief(rid)
+        pct = profit / cost_per * 100 if cost_per else 0
+        return {
+            "item": it,
+            "profit": round(profit),
+            "pct": round(pct, 1),
+            "cost": round(cost_per),
+            "sell_net": round(net),
+            "category": rec.get("category") or "",
+        }
+
+    rows = await asyncio.gather(*[one(rid, rec) for rid, rec in cands])
+    deals = [x for x in rows if x]
+    deals.sort(key=lambda d: d["profit"], reverse=True)
+    return {"deals": deals[:limit], "region": region}
 
 
 @app.get("/api/craft/search")

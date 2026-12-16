@@ -2369,12 +2369,12 @@ function setCraftMode(on) {
     nav?.classList.add('nav-dimmed');
     sw?.classList.add('is-craft');
     document.body.classList.add('craft-mode');
+    loadCraftDeals();
   } else {
     craft?.classList.add('hidden');
     nav?.classList.remove('nav-dimmed');
     sw?.classList.remove('is-craft');
     document.body.classList.remove('craft-mode');
-    // вернуть рынок как дефолт
     const active = document.querySelector('.nav-item.active')?.dataset?.view || 'market';
     mainViews.forEach(id => $('#' + id)?.classList.add('hidden'));
     const map = { home:'viewHome', market:'viewMarket', portfolio:'viewPortfolio', player:'viewPlayer', profile:'viewProfile' };
@@ -2383,6 +2383,36 @@ function setCraftMode(on) {
   }
 }
 $('#modeSwitch')?.addEventListener('click', () => setCraftMode(!craftMode));
+
+async function loadCraftDeals() {
+  const row = $('#craftDealsRow');
+  if (!row) return;
+  row.innerHTML = '<span class="home-hint">Считаем…</span>';
+  try {
+    const region = regionSelect?.value || 'RU';
+    const r = await fetch('/api/craft/deals?region=' + region + '&limit=12');
+    const d = await r.json();
+    const deals = d.deals || [];
+    if (!deals.length) {
+      row.innerHTML = '<span class="home-hint">Пока пусто — попробуй позже</span>';
+      return;
+    }
+    row.innerHTML = deals.map(x => `
+      <button type="button" class="craft-deal-card" data-id="${x.item.id}">
+        <div class="cdc-name">${escapeHtml(x.item.name || '')}</div>
+        <div class="cdc-profit">+${formatPrice(x.profit)}</div>
+        <div class="cdc-meta">${formatPrice(x.cost)} → ${formatPrice(x.sell_net)}</div>
+      </button>`).join('');
+    row.querySelectorAll('.craft-deal-card').forEach(b => {
+      b.addEventListener('click', () => {
+        if ($('#craftQ')) $('#craftQ').value = b.querySelector('.cdc-name')?.textContent || '';
+        loadCraftItem(b.dataset.id);
+      });
+    });
+  } catch (e) {
+    row.innerHTML = '<span class="home-hint">Ошибка загрузки</span>';
+  }
+}
 
 async function craftSearch() {
   const q = ($('#craftQ')?.value || '').trim();

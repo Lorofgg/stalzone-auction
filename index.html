@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>STALZONE Аукцион</title>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
-  <link rel="stylesheet" href="/static/style.css?v=66" />
+  <link rel="stylesheet" href="/static/style.css?v=67" />
 </head>
 <body>
   <div class="app">
@@ -474,8 +474,12 @@
 
     <section id="viewCraft" class="view-craft hidden">
       <div class="craft-top">
-        <h2>⚒ Крафт / Бартер</h2>
-        <p class="home-hint">Себестоимость по медиане аука · продажа после 5%. Нажми ⇄ чтобы вернуться.</p>
+        <h2>⚒ Крафт</h2>
+        <p class="home-hint">Себестоимость по ауку · после 5%. ⇄ — назад</p>
+      </div>
+      <div id="craftDeals" class="craft-deals">
+        <div class="craft-deals-label">Выгодные крафты</div>
+        <div id="craftDealsRow" class="craft-deals-row"><span class="home-hint">Загрузка…</span></div>
       </div>
       <div class="craft-search-row">
         <input type="text" id="craftQ" placeholder="Название предмета…" autocomplete="off" />
@@ -505,6 +509,6 @@
       </button>
     </nav>
 
-  <script src="/static/app.js?v=66"></script>
+  <script src="/static/app.js?v=67"></script>
 </body>
 </html>

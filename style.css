@@ -1775,7 +1775,7 @@ input:focus {
   position: fixed;
   left: 50%;
   transform: translateX(-50%);
-  bottom: calc(70px + env(safe-area-inset-bottom, 0px));
+  bottom: calc(96px + env(safe-area-inset-bottom, 0px));
   z-index: 45;
   display: flex;
   align-items: center;
@@ -1871,3 +1871,27 @@ body.craft-mode .bottom-nav { opacity: 0.35; pointer-events: none; }
   font-size: 0.85rem;
 }
 .craft-totals b { float: right; }
+
+.craft-deals { margin-bottom: 12px; }
+.craft-deals-label {
+  font-size: 0.72rem; font-weight: 700; color: var(--muted);
+  text-transform: uppercase; letter-spacing: 0.04em; margin-bottom: 6px;
+}
+.craft-deals-row {
+  display: flex; gap: 8px; overflow-x: auto; padding-bottom: 6px;
+  -webkit-overflow-scrolling: touch; scrollbar-width: none;
+}
+.craft-deals-row::-webkit-scrollbar { display: none; }
+.craft-deal-card {
+  flex: 0 0 auto; width: 148px; text-align: left;
+  padding: 10px; border-radius: 14px;
+  border: 1px solid var(--border);
+  background: linear-gradient(145deg, #1a2338, #121820);
+  color: var(--text);
+}
+.cdc-name {
+  font-size: 0.78rem; font-weight: 700; white-space: nowrap;
+  overflow: hidden; text-overflow: ellipsis; margin-bottom: 4px;
+}
+.cdc-profit { font-size: 0.95rem; font-weight: 800; color: #3dff9a; }
+.cdc-meta { font-size: 0.68rem; color: var(--muted); margin-top: 2px; }
