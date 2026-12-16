@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>STALZONE Аукцион</title>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
-  <link rel="stylesheet" href="/static/style.css?v=74" />
+  <link rel="stylesheet" href="/static/style.css?v=75" />
 </head>
 <body>
   <div class="app">
@@ -76,18 +76,20 @@
           <div id="homeFeedList" class="feed-list"></div>
         </div>
 
-        <div class="home-fav-block">
-          <div class="home-head"><h2></div>
-      <div class="movers-box" id="moversBox">
-        <div class="movers-head"><h3>Топ движения 24ч</h3>
-          <button type="button" class="btn-ghost" id="moversRefresh">↻</button>
+        <div class="movers-box" id="moversBox">
+          <div class="movers-head">
+            <h3>Топ движения 24ч</h3>
+            <button type="button" class="btn-icon" id="moversRefresh" title="Обновить">↻</button>
+          </div>
+          <div id="moversList" class="movers-list"><p class="home-hint">Загрузка…</p></div>
         </div>
-        <div id="moversList" class="movers-list"><p class="home-hint">Загрузка…</p></div>
-      </div>
-      <h3 class="home-section-title">Избранное</h2></div>
+
+        <div class="home-fav-block">
+          <h3 class="home-section-title">Избранное</h3>
           <p class="home-hint">☆ у поиска на Рынке</p>
           <div id="favList" class="feed-list feed-list-h"></div>
         </div>
+      </div>
     </section>
 
 
@@ -110,14 +112,15 @@
         <button type="button" id="searchBtn" class="btn-primary">Найти</button>
       </div>
 
-      <div class="region-select">
-        <label></div><div class="market-toolbar"><span class="region-wrap">Регион</label>
-        <select id="regionSelect">
-          <option value="RU">RU</option>
-          <option value="EU">EU</option>
-          <option value="NA">NA</option>
-          <option value="SEA">SEA</option>
-        </select>
+      <div class="market-toolbar">
+        <label class="region-wrap">Регион
+          <select id="regionSelect">
+            <option value="RU">RU</option>
+            <option value="EU">EU</option>
+            <option value="NA">NA</option>
+            <option value="SEA">SEA</option>
+          </select>
+        </label>
         <span class="active-cat" id="activeCatLabel"></span>
       </div>
 
@@ -151,7 +154,7 @@
           </label>
           <div class="f-pct-scale"><span>85%</span><span>130%</span><span>175%</span></div>
         </div>
-        <button type="button" id="filtersReset" class="filters-reset" id="filtersResetBtn">Сбросить</button>
+        <button type="button" id="filtersReset" class="filters-reset">Сбросить</button>
       </div>
 
       <div id="suggest" class="suggest hidden"></div>
@@ -509,6 +512,6 @@
       </button>
     </nav>
 
-  <script src="/static/app.js?v=74"></script>
+  <script src="/static/app.js?v=75"></script>
 </body>
 </html>

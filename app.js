@@ -2222,7 +2222,10 @@ async function loadMovers() {
       const ch = m.change_pct || 0;
       const cls = ch >= 0 ? 'up' : 'down';
       const sign = ch >= 0 ? '+' : '';
-      const icon = m.item?.icon ? `<img src="${ICON_BASE}${m.item.icon}" alt=""/>` : `<span class="pf-fb">${(m.item?.name||'?')[0]}</span>`;
+      const letter = escapeHtml((m.item?.name || '?')[0] || '?');
+      const icon = m.item?.icon
+        ? `<img src="${ICON_BASE}${m.item.icon}" alt="" onerror="this.style.display='none';this.parentNode.innerHTML='<span class=pf-fb>${letter}</span>';"/>`
+        : `<span class="pf-fb">${letter}</span>`;
       return `<button type="button" class="mover-row" data-id="${m.item?.id||''}">
         <div class="mover-ico">${icon}</div>
         <div class="mover-body"><div class="mover-name">${escapeHtml(m.item?.name||'')}</div>
